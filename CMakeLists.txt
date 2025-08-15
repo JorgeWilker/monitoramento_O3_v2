@@ -25,14 +25,21 @@ endif()
 # ====================================================================================
 set(PICO_BOARD pico_w CACHE STRING "Board type")
 
+if (DEFINED ENV{FREERTOS_PATH})
+  SET(FREERTOS_PATH $ENV{FREERTOS_PATH})
+else()
+  SET(FREERTOS_PATH ${CMAKE_CURRENT_LIST_DIR}/FreeRTOS-Kernel)
+endif()
+
 # Pull in Raspberry Pi Pico SDK (must be before project)
 include(pico_sdk_import.cmake)
+include(${FREERTOS_PATH}/portable/ThirdParty/GCC/RP2040/FreeRTOS_Kernel_import.cmake)
 
 project(monitoramento_O3 C CXX ASM)
-include(FetchContent)
 
 # Initialise the Raspberry Pi Pico SDK
 pico_sdk_init()
+
 
 # Add executable. Default name is the project name, version 0.1
 
@@ -42,54 +49,29 @@ pico_set_program_name(monitoramento_O3 "monitoramento_O3")
 pico_set_program_version(monitoramento_O3 "0.1")
 
 
-# Adicionando FreeRTOS
-FetchContent_Declare( freertos_kernel
-  GIT_REPOSITORY https://github.com/FreeRTOS/FreeRTOS-Kernel.git
-  GIT_TAG        main #Note: Best practice to use specific git-hash or tagged version
-)
-
-add_library(freertos_config INTERFACE)
-
-target_include_directories(freertos_config SYSTEM
-INTERFACE
-    include
-)
-
-target_compile_definitions(freertos_config
-  INTERFACE
-    projCOVERAGE_TEST=0
-)
-
-set(FREERTOS_HEAP "4" CACHE STRING "" FORCE)
-# Port nativo do RP2040 (presente em portable/ThirdParty/GCC/RP2040)
-# Se sua cópia do kernel não tiver o port RP2040, use o port genérico de Cortex-M0:
-set(FREERTOS_PORT "GCC_ARM_CM0" CACHE STRING "" FORCE)
-
-
-FetchContent_MakeAvailable(freertos_kernel)
 
 # Modify the below lines to enable/disable output over UART/USB
 pico_enable_stdio_uart(monitoramento_O3 0)
 pico_enable_stdio_usb(monitoramento_O3 1)
 
 # Add the standard library to the build
-target_link_libraries(monitoramento_O3
-        pico_stdlib
-        freertos_kernel
-        pico_lwip_mqtt
-        # A pilha Lightweight IP (LwIP), que fornece funcionalidades TCP/IP (HTTP, MQTT, UDP, DHCP, etc.).
-        pico_lwip
-        )
+
 
 # Add the standard include files to the build
 target_include_directories(monitoramento_O3 PRIVATE
         ${CMAKE_CURRENT_LIST_DIR}
         ${CMAKE_CURRENT_LIST_DIR}/include
+        
 )
 
 # Add any user requested libraries
 target_link_libraries(monitoramento_O3 
-        pico_cyw43_arch_lwip_threadsafe_background
+        pico_cyw43_arch_lwip_sys_freertos
+        FreeRTOS-Kernel-Heap4
+        pico_stdlib
+        pico_lwip_mqtt
+        # A pilha Lightweight IP (LwIP), que fornece funcionalidades TCP/IP (HTTP, MQTT, UDP, DHCP, etc.).
+        pico_lwip
         )
 
 pico_add_extra_outputs(monitoramento_O3)

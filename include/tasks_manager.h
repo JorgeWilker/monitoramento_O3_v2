@@ -8,7 +8,8 @@
 
 typedef enum {
     WIFI_UP,           // Wi‑Fi conectado (IP pronto)
-    WIFI_DOWN,         // Wi‑Fi caiu
+    WIFI_DOWN, 
+    WIFI_CONNECTING,        // Wi‑Fi caiu
     MQTT_SEND,         // solicitar envio de payload
     MQTT_FORCE_RECONNECT
 } mqtt_action_t;

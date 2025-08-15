@@ -42,6 +42,10 @@
         "cyw43_arch.h": "c",
         "freertos.h": "c",
         "tasks_manager.h": "c",
-        "queue.h": "c"
-    }
+        "queue.h": "c",
+        "arch_freertos.h": "c",
+        "ip_addr.h": "c",
+        "stdio.h": "c"
+    },
+    "terminal.explorerKind": "integrated"
 }
