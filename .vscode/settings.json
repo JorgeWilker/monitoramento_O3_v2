@@ -38,14 +38,13 @@
     "raspberry-pi-pico.cmakePath": "${HOME}/.pico-sdk/cmake/v3.31.5/bin/cmake",
     "raspberry-pi-pico.ninjaPath": "${HOME}/.pico-sdk/ninja/v1.12.1/ninja",
     "files.associations": {
-        "mqtt_communication.h": "c",
-        "cyw43_arch.h": "c",
-        "freertos.h": "c",
-        "tasks_manager.h": "c",
-        "queue.h": "c",
-        "arch_freertos.h": "c",
-        "ip_addr.h": "c",
-        "stdio.h": "c"
+        "mqttconfig.h": "c",
+        "mymqttagent.h": "c",
+        "mqttagentobserver.h": "c",
+        "semphr.h": "c",
+        "ip4_addr.h": "c"
     },
-    "terminal.explorerKind": "integrated"
+    "idf.espIdfPath": "/home/mauricio/esp/v5.4.2/esp-idf",
+    "idf.toolsPath": "/home/mauricio/.espressif",
+    "idf.pythonInstallPath": "/usr/bin/python3"
 }

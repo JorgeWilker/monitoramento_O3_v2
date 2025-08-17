@@ -1,14 +1,3 @@
-# Generated Cmake Pico project file
-
-cmake_minimum_required(VERSION 3.16)
-
-set(CMAKE_C_STANDARD 11)
-set(CMAKE_CXX_STANDARD 17)
-set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
-
-# Initialise pico_sdk from installed location
-# (note this can come from environment, CMake cache etc)
-
 # == DO NOT EDIT THE FOLLOWING LINES for the Raspberry Pi Pico VS Code Extension to work ==
 if(WIN32)
     set(USERHOME $ENV{USERPROFILE})
@@ -23,56 +12,39 @@ if (EXISTS ${picoVscode})
     include(${picoVscode})
 endif()
 # ====================================================================================
+cmake_minimum_required(VERSION 3.12)
 set(PICO_BOARD pico_w CACHE STRING "Board type")
 
-if (DEFINED ENV{FREERTOS_PATH})
-  SET(FREERTOS_PATH $ENV{FREERTOS_PATH})
-else()
-  SET(FREERTOS_PATH ${CMAKE_CURRENT_LIST_DIR}/FreeRTOS-Kernel)
-endif()
+# Change your executable name to something creative!
+set(NAME picow-mqtt-c) # <-- Name your project/executable here!
 
-# Pull in Raspberry Pi Pico SDK (must be before project)
+# Pull in Pico SDK (must be before project)
 include(pico_sdk_import.cmake)
-include(${FREERTOS_PATH}/portable/ThirdParty/GCC/RP2040/FreeRTOS_Kernel_import.cmake)
 
-project(monitoramento_O3 C CXX ASM)
+project(picow-mqtt-c C CXX ASM)
+set(CMAKE_C_STANDARD 11)
+set(CMAKE_CXX_STANDARD 17)
+set(PICO_BOARD pico_w) # Set the board used
 
-# Initialise the Raspberry Pi Pico SDK
-pico_sdk_init()
-
-
-# Add executable. Default name is the project name, version 0.1
-
-add_executable(monitoramento_O3 monitoramento_O3.c src/mqtt_communication.c src/tasks_manager.c src/wifi_connection.c)
-
-pico_set_program_name(monitoramento_O3 "monitoramento_O3")
-pico_set_program_version(monitoramento_O3 "0.1")
-
-
-
-# Modify the below lines to enable/disable output over UART/USB
-pico_enable_stdio_uart(monitoramento_O3 0)
-pico_enable_stdio_usb(monitoramento_O3 1)
-
-# Add the standard library to the build
+# Set config files paths to be used
+set(COREMQTT_PORT_PATH ${CMAKE_CURRENT_LIST_DIR}/configs/CoreMQTT) # coreMQTT config files
+set(COREMQTT_AGENT_PORT_PATH ${CMAKE_CURRENT_LIST_DIR}/configs/CoreMQTT-Agent) # coreMQTT config files
+include(lwip_import.cmake) # lwip config files
+SET(FREERTOS_CONFIG_FILE_DIRECTORY "${CMAKE_CURRENT_LIST_DIR}/configs/FreeRTOS-Kernel" CACHE STRING "Local Config")
+include_directories("${FREERTOS_CONFIG_FILE_DIRECTORY}") # FreeRTOS config files
+set(FREERTOS_KERNEL_PATH ${CMAKE_CURRENT_LIST_DIR}/external/FreeRTOS-Kernel CACHE PATH "Path to FreeRTOS Kernel")
+set(CORE_MQTT_PATH ${CMAKE_CURRENT_LIST_DIR}/external/coreMQTT CACHE PATH "Path to coreMQTT")
+set(CORE_MQTT_AGENT_PATH ${CMAKE_CURRENT_LIST_DIR}/external/coreMQTT-Agent CACHE PATH "Path to coreMQTT-Agent")
 
 
-# Add the standard include files to the build
-target_include_directories(monitoramento_O3 PRIVATE
-        ${CMAKE_CURRENT_LIST_DIR}
-        ${CMAKE_CURRENT_LIST_DIR}/include
-        
-)
 
-# Add any user requested libraries
-target_link_libraries(monitoramento_O3 
-        pico_cyw43_arch_lwip_sys_freertos
-        FreeRTOS-Kernel-Heap4
-        pico_stdlib
-        pico_lwip_mqtt
-        # A pilha Lightweight IP (LwIP), que fornece funcionalidades TCP/IP (HTTP, MQTT, UDP, DHCP, etc.).
-        pico_lwip
-        )
+# Initialize the Pico SDK
+pico_sdk_init() 
 
-pico_add_extra_outputs(monitoramento_O3)
+# Initialize all other external libs & dependencies
+include(FreeRTOS_Kernel_import.cmake) # Configure FreeRTOS Kernel
+include(FreeRTOS_core_MQTT.cmake) # Configure FreeRTOS coreMQTT
+include(FreeRTOS_core_MQTT_Agent.cmake) # Configure FreeRTOS coreMQTT Agent
 
+
+add_subdirectory(src) # Source code dir
