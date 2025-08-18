@@ -36,8 +36,7 @@ node_modules/
 # Python files
 *.py
 
-# Documentation files
-*.md
+# Configuration files
 *.mdc
 
 # Project specific (add as needed)
