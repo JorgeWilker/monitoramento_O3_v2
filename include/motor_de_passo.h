@@ -1,15 +1,24 @@
+// Interface para controle de motor de passo em sistema de ventilação médica
+// Define protótipos para controle automático de circulação de ar em clínicas
+// Projeto: Monitoramento de Ozônio em Clínicas de Ozonioterapia  
+// Autores: JORGE WILKER MAMEDE DE ANDRADE, MAURICIO GONÇALES,
+//          ROGER DE LIMA ARAUJO DE MELO, GUILHERME ALVES DOS SANTOS
+
 #ifndef MOTOR_DE_PASSO_H
 #define MOTOR_DE_PASSO_H
 
 #include "pico/stdlib.h"
 
-#define IN1  5  // Azul
-#define IN2  6  // Rosa
-#define IN3  7  // Amarelo
-#define IN4  8  // Laranja
+// Mapeamento GPIO atualizado para motor de passo 28BYJ-48
+// Configuração otimizada para evitar conflitos com sistema UART
+#define IN1  10                     // Bobina A1 - Conexão fio azul
+#define IN2  11                     // Bobina A2 - Conexão fio rosa
+#define IN3  12                     // Bobina B1 - Conexão fio amarelo
+#define IN4  13                     // Bobina B2 - Conexão fio laranja
 
-void inicializa_pinos();
-void gira_horario();
-void gira_antihorario();
+// Protótipos para controle de ventilação em aplicações médicas
+void inicializa_pinos();            // Configuração inicial dos GPIO
+void gira_horario();                // Rotação para ventilação de emergência
+void gira_antihorario();            // Rotação reversa para teste do sistema
 
 #endif
