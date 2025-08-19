@@ -78,22 +78,33 @@ float ze14_get_active_data(ZE14_t *sensor)
 
         // Validação rigorosa para aplicações médicas críticas
         if ((message_buffer[0] == 0xFF) &&              // Header byte 1
-            (message_buffer[1] == 0x2A) &&              // Header byte 2
+            (message_buffer[1] == 0x2A) &&              // Header byte 2 (O3)
+            (message_buffer[2] == 0x03) &&              // Unit byte (ppm)
+            (message_buffer[3] == 0x01) &&              // Decimal places (1)
             (message_buffer[8] == ze14_calculate_checksum(message_buffer)))  // Verificação integridade
         {
-            // Decodificação da concentração segundo especificação Winsen
-            float ppm = ((message_buffer[4] * 256) + message_buffer[5]) * 0.1f;
+            // Validação da faixa máxima do sensor
+            uint16_t sensor_range = (message_buffer[6] << 8) | message_buffer[7];
+            if (sensor_range != 1000) {                 // Faixa esperada: 100.0 ppm
+                return -5.0f;                           // Sensor fora da especificação
+            }
             
-            // Validação de faixa operacional para segurança médica
-            if (ppm > 100) {
+            // Decodificação da concentração segundo especificação Winsen
+            uint16_t raw_value = (message_buffer[4] << 8) | message_buffer[5];
+            float ppm = raw_value * 0.1f;
+            
+            // Validação rigorosa de faixa operacional para segurança médica
+            if (ppm > 100.0f) {
                 return -3.0f;                           // Concentração acima do limite de detecção
-            } else if (ppm < 0) {
+            } else if (ppm < 0.0f) {
                 return -2.0f;                           // Valor negativo inválido
+            } else if (raw_value == 0x0000 || raw_value == 0xFFFF) {
+                return -6.0f;                           // Valor suspeito (sensor desconectado/erro)
             } else {
                 return ppm;                             // Concentração válida em ppm
             }
         } else {
-            return -1.0f;                               // Frame corrompido ou checksum inválido
+            return -1.0f;                               // Frame corrompido, checksum inválido ou formato incorreto
         }
     } else {
         return -4.0f;                                   // Buffer UART insuficiente
