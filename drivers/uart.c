@@ -1,16 +1,17 @@
 // Driver UART para comunicação com sensor ZE14-O3 de ozônio
 // Implementa interface personalizada para protocolo de sensores médicos
-// Configurado para UART1 em GPIO 8/9 com baud rate otimizado para ZE14-O3
-// Projeto: Monitoramento de Ozônio em Clínicas de Ozonioterapia
+// Sistema configurado para UART1 em GPIO 8/9 com estabilidade aprimorada
+// Interface otimizada para comunicação crítica em ambiente hospitalar
 // Autores: JORGE WILKER MAMEDE DE ANDRADE, MAURICIO GONÇALES,
 //          ROGER DE LIMA ARAUJO DE MELO, GUILHERME ALVES DOS SANTOS
+// Agosto de 2025
 
 #include "include/uart.h"
 #include "hardware/uart.h"
 #include "hardware/gpio.h"
 
 // Configurações específicas para comunicação com sensor ZE14-O3
-#define UART_ID uart1                   // UART1 selecionada para evitar conflitos com stdio
+#define UART_ID uart1                   // UART1 selecionada para comunicação com sensor
 #define UART_BAUDRATE 9600              // Taxa padrão recomendada pelo fabricante Winsen
 
 // Mapeamento GPIO otimizado para aplicações médicas

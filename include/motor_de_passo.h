@@ -1,8 +1,9 @@
 // Interface para controle de motor de passo em sistema de ventilação médica
 // Define protótipos para controle automático de circulação de ar em clínicas
-// Projeto: Monitoramento de Ozônio em Clínicas de Ozonioterapia  
+// Sistema implementado com motor 28BYJ-48 para ventilação de emergência
 // Autores: JORGE WILKER MAMEDE DE ANDRADE, MAURICIO GONÇALES,
 //          ROGER DE LIMA ARAUJO DE MELO, GUILHERME ALVES DOS SANTOS
+// Agosto de 2025
 
 #ifndef MOTOR_DE_PASSO_H
 #define MOTOR_DE_PASSO_H

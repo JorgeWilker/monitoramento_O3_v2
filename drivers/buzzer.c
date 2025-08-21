@@ -1,9 +1,10 @@
-// Driver PWM para sistema de alertas sonoros em monitoramento médico
-// Implementa controle de buzzer para alertas de concentração de ozônio
-// Configurado para aplicações críticas em clínicas de ozonioterapia
-// Projeto: Monitoramento de Ozônio em Clínicas de Ozonioterapia
+// Driver PWM para sistema de alertas sonoros em aplicações médicas
+// Implementa controle preciso de buzzer piezoelétrico MLT-8530
+// Sistema otimizado para 6 níveis diferenciados de alerta de ozônio
+// Frequências calibradas para máxima eficiência e clareza auditiva
 // Autores: JORGE WILKER MAMEDE DE ANDRADE, MAURICIO GONÇALES,
 //          ROGER DE LIMA ARAUJO DE MELO, GUILHERME ALVES DOS SANTOS
+// Agosto de 2025
 
 #include <stdio.h>
 #include "pico/stdlib.h"

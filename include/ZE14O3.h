@@ -1,8 +1,9 @@
 // Interface para sensor de ozônio ZE14-O3 da Winsen em aplicações médicas
 // Define estruturas e protótipos para monitoramento clínico de ozônio
-// Projeto: Monitoramento de Ozônio em Clínicas de Ozonioterapia
+// Implementa protocolo UART com validação rigorosa para aplicações críticas
 // Autores: JORGE WILKER MAMEDE DE ANDRADE, MAURICIO GONÇALES,
 //          ROGER DE LIMA ARAUJO DE MELO, GUILHERME ALVES DOS SANTOS
+// Agosto de 2025
 
 #ifndef ZE14O3_H
 #define ZE14O3_H
@@ -24,6 +25,7 @@ typedef struct {
 // Protótipos para controle do sensor de ozônio médico
 void ze14_init(ZE14_t *sensor, int (*avail_func)(void),int (*read_func)(void),void (*begin_func)(uint32_t));  // Inicialização com callbacks
 uint8_t ze14_calculate_checksum(uint8_t msg[ZE14_MSG_LENGTH]);  // Verificação integridade protocolo
+bool ze14_validate_example_message(uint8_t msg[ZE14_MSG_LENGTH]);  // Validação exemplo da tabela
 float ze14_get_active_data(ZE14_t *sensor);                    // Processamento modo ativo
 float ze14_get_ppm(ZE14_t *sensor);                            // Interface principal leitura PPM
 

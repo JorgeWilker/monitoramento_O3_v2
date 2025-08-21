@@ -1,9 +1,10 @@
 // Driver para sensor de ozônio ZE14-O3 da Winsen em aplicações médicas
 // Implementa protocolo de comunicação específico para monitoramento clínico
-// Otimizado para detecção de ozônio em ambientes de ozonioterapia
-// Projeto: Monitoramento de Ozônio em Clínicas de Ozonioterapia
+// Sistema otimizado para detecção precisa em ambientes de ozonioterapia
+// Validação rigorosa de protocolo com suporte a múltiplas unidades
 // Autores: JORGE WILKER MAMEDE DE ANDRADE, MAURICIO GONÇALES,
 //          ROGER DE LIMA ARAUJO DE MELO, GUILHERME ALVES DOS SANTOS
+// Agosto de 2025
 
 #include <stdio.h>
 #include <stdint.h>
@@ -42,6 +43,39 @@ uint8_t ze14_calculate_checksum(uint8_t msg[ZE14_MSG_LENGTH])
     return (uint8_t)(~bytesum + 1);                     // Complemento de dois
 }
 
+// Função de validação com exemplo da tabela de protocolo
+// Valida se uma mensagem corresponde ao formato esperado do ZE14-O3
+bool ze14_validate_example_message(uint8_t msg[ZE14_MSG_LENGTH])
+{
+    // Exemplo da tabela: 0xFF 0x2A 0x03 0x01 0x01 0x90 0x03 0xE8 0x56
+    uint8_t expected_msg[ZE14_MSG_LENGTH] = {
+        0xFF,  // Byte 0: Start Byte
+        0x2A,  // Byte 1: Gas type (O3)
+        0x03,  // Byte 2: Unit (ppm)
+        0x01,  // Byte 3: Decimal places (1)
+        0x01,  // Byte 4: Concentration High Byte (exemplo: 0x01)
+        0x90,  // Byte 5: Concentration Low Byte (exemplo: 0x90) = 0x0190 = 400 * 0.1 = 40.0 ppm
+        0x03,  // Byte 6: Full Range High Byte (0x03)
+        0xE8,  // Byte 7: Full Range Low Byte (0xE8) = 0x03E8 = 1000 = 100.0 ppm range
+        0x56   // Byte 8: Checksum (exemplo calculado)
+    };
+    
+    printf("🔍 VALIDAÇÃO EXEMPLO DA TABELA:\n");
+    for (int i = 0; i < ZE14_MSG_LENGTH; i++) {
+        printf("   • Byte %d: Recebido=0x%02X, Esperado=0x%02X %s\n", 
+               i, msg[i], expected_msg[i], 
+               (msg[i] == expected_msg[i]) ? "✅" : "❌");
+    }
+    
+    // Retorna true se corresponder ao exemplo da tabela
+    for (int i = 0; i < ZE14_MSG_LENGTH; i++) {
+        if (msg[i] != expected_msg[i]) {
+            return false;
+        }
+    }
+    return true;
+}
+
 // Processamento de dados em modo ativo para aplicações médicas críticas
 // Implementa decodificação robusta do protocolo Winsen com validação de integridade
 float ze14_get_active_data(ZE14_t *sensor)
@@ -77,24 +111,66 @@ float ze14_get_active_data(ZE14_t *sensor)
         }
 
         // Validação rigorosa para aplicações médicas críticas
-        if ((message_buffer[0] == 0xFF) &&              // Header byte 1
-            (message_buffer[1] == 0x2A) &&              // Header byte 2 (O3)
-            (message_buffer[2] == 0x03) &&              // Unit byte (ppm)
-            (message_buffer[3] == 0x01) &&              // Decimal places (1)
-            (message_buffer[8] == ze14_calculate_checksum(message_buffer)))  // Verificação integridade
+        if ((message_buffer[0] == 0xFF) &&              // Byte 0: Start Byte
+            (message_buffer[1] == 0x2A) &&              // Byte 1: Gas type (O3)
+            ((message_buffer[2] == 0x03) || (message_buffer[2] == 0x04)) && // Byte 2: Unit (0x03=ppm ou 0x04=mg/m³)
+            (message_buffer[3] == 0x01) &&              // Byte 3: Decimal places (1)
+            (message_buffer[8] == ze14_calculate_checksum(message_buffer)))  // Byte 8: Checksum
         {
-            // Validação da faixa máxima do sensor
+            // Validação da faixa máxima do sensor (Bytes 6-7)
             uint16_t sensor_range = (message_buffer[6] << 8) | message_buffer[7];
-            if (sensor_range != 1000) {                 // Faixa esperada: 100.0 ppm
+            uint16_t expected_range = 1000;             // 1000 = 100.0 ppm range (0x03 0xE8)
+            
+            // Debug detalhado dos bytes de faixa
+            printf("🔍 DEBUG FAIXA: Byte6=0x%02X, Byte7=0x%02X, Combined=0x%04X (%d)\n", 
+                   message_buffer[6], message_buffer[7], sensor_range, sensor_range);
+            printf("🎯 ESPERADO: 0x03E8 (%d) = 100 ppm range\n", expected_range);
+            
+            if (sensor_range != expected_range) {       // Validação rigorosa da faixa
+                printf("❌ FAIXA INCORRETA: sensor=%d, esperado=%d\n", sensor_range, expected_range);
                 return -5.0f;                           // Sensor fora da especificação
+            } else {
+                printf("✅ FAIXA CORRETA: %d (100 ppm)\n", sensor_range);
             }
             
-            // Decodificação da concentração segundo especificação Winsen
+            // Decodificação da concentração segundo especificação Winsen (Bytes 4-5)
             uint16_t raw_value = (message_buffer[4] << 8) | message_buffer[5];
-            float ppm = raw_value * 0.1f;
+            float concentracao = raw_value * 0.1f;
+            float ppm;  // Sempre retornar em ppm para compatibilidade
+            
+            // Considerar unidade conforme Byte 2
+            if (message_buffer[2] == 0x03) {
+                // Já está em ppm
+                ppm = concentracao;
+            } else if (message_buffer[2] == 0x04) {
+                // Convertendo mg/m³ para ppm (Ozônio: 1 ppm ≈ 2.0 mg/m³ a 20°C)
+                ppm = concentracao / 2.0f;
+                printf("🔄 CONVERSÃO: %.1f mg/m³ → %.1f ppm\n", concentracao, ppm);
+            } else {
+                // Fallback para ppm
+                ppm = concentracao;
+            }
+            
+            // Debug detalhado dos bytes recebidos
+            printf("🔍 DEBUG PROTOCOLO ZE14-O3:\n");
+            printf("   • Byte 0 (Start): 0x%02X ✅\n", message_buffer[0]);
+            printf("   • Byte 1 (Gas O3): 0x%02X ✅\n", message_buffer[1]);
+            if (message_buffer[2] == 0x03) {
+                printf("   • Byte 2 (Unit ppm): 0x%02X ✅\n", message_buffer[2]);
+            } else if (message_buffer[2] == 0x04) {
+                printf("   • Byte 2 (Unit mg/m³): 0x%02X ✅\n", message_buffer[2]);
+            }
+            printf("   • Byte 3 (Decimal): 0x%02X ✅\n", message_buffer[3]);
+            printf("   • Byte 4 (Conc High): 0x%02X\n", message_buffer[4]);
+            printf("   • Byte 5 (Conc Low): 0x%02X\n", message_buffer[5]);
+            printf("   • Byte 6 (Range High): 0x%02X\n", message_buffer[6]);
+            printf("   • Byte 7 (Range Low): 0x%02X\n", message_buffer[7]);
+            printf("   • Byte 8 (Checksum): 0x%02X ✅\n", message_buffer[8]);
+            printf("   • Concentração calculada: %.1f ppm\n", ppm);
+            printf("   • Faixa do sensor: %d (100 ppm)\n", sensor_range);
             
             // Validação rigorosa de faixa operacional para segurança médica
-            if (ppm > 100.0f) {
+            if (ppm > 100) {
                 return -3.0f;                           // Concentração acima do limite de detecção
             } else if (ppm < 0.0f) {
                 return -2.0f;                           // Valor negativo inválido

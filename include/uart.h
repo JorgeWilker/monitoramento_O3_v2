@@ -1,8 +1,9 @@
 // Interface UART para comunicação com sensores médicos de ozônio
 // Define protótipos para driver customizado ZE14-O3 em aplicações clínicas
-// Projeto: Monitoramento de Ozônio em Clínicas de Ozonioterapia
+// Sistema otimizado para comunicação estável em ambiente hospitalar
 // Autores: JORGE WILKER MAMEDE DE ANDRADE, MAURICIO GONÇALES,
 //          ROGER DE LIMA ARAUJO DE MELO, GUILHERME ALVES DOS SANTOS
+// Agosto de 2025
 
 #ifndef UART_H
 #define UART_H
