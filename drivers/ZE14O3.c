@@ -10,7 +10,7 @@
 #include <stdint.h>
 #include <string.h>  
 #include "pico/stdlib.h"
-#include "include/ZE14O3.h"
+#include "ZE14O3.h"
 
 // Parâmetros de comunicação específicos do sensor ZE14-O3
 #define ZE14_BAUD_RATE     9600         // Taxa padrão recomendada pelo fabricante

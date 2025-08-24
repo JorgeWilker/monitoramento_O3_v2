@@ -6,7 +6,7 @@
 //          ROGER DE LIMA ARAUJO DE MELO, GUILHERME ALVES DOS SANTOS
 // Agosto de 2025
 
-#include "include/uart.h"
+#include "uart.h"
 #include "hardware/uart.h"
 #include "hardware/gpio.h"
 

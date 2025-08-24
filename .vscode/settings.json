@@ -38,6 +38,15 @@
     "raspberry-pi-pico.cmakePath": "${HOME}/.pico-sdk/cmake/v3.31.5/bin/cmake",
     "raspberry-pi-pico.ninjaPath": "${HOME}/.pico-sdk/ninja/v1.12.1/ninja",
     "files.associations": {
-        "stdlib.h": "c"
-    }
+        "mqttconfig.h": "c",
+        "mymqttagent.h": "c",
+        "mqttagentobserver.h": "c",
+        "semphr.h": "c",
+        "ip4_addr.h": "c",
+        "buzzer.h": "c",
+        "cyw43_arch.h": "c"
+    },
+    "idf.espIdfPath": "/home/mauricio/esp/v5.4.2/esp-idf",
+    "idf.toolsPath": "/home/mauricio/.espressif",
+    "idf.pythonInstallPath": "/usr/bin/python3"
 }

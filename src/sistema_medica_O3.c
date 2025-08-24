@@ -16,10 +16,40 @@
 #include "include/uart.h"
 #include "include/ZE14O3.h"
 #include "include/motor_de_passo.h"
+#include "monitoramento_O3.h"
+#include "MyMQTTAgent.h"
 
 // Configurações de hardware para feedback visual
 #define LED_ONBOARD 25      // LED integrado da Raspberry Pi Pico para status geral
 #define LED_STATUS 22       // LED externo para indicação de estado operacional
+
+
+/* ---- Config FreeRTOS ---- */
+#define STACK_BOOT         4096
+#define STACK_SENSOR       4096
+#define STACK_ALARME       4096
+#define PRIO_BOOT          1
+#define PRIO_SENSOR        3
+#define PRIO_ALARME        2
+#define PERIODO_SENSOR_MS  1000
+
+#define TOPIC_PPM "clinica/ozonio/ppm"
+
+/* ---- Estado global do módulo (estático ao arquivo) ---- */
+static QueueHandle_t     q_medidas;
+static SemaphoreHandle_t mtx_uart;
+static SemaphoreHandle_t mtx_pwm;
+static EventGroupHandle_t eg_flags;
+
+
+QueueHandle_t o3_app_queue(void)      { return q_medidas; }
+EventGroupHandle_t o3_app_flags(void) { return eg_flags; }
+
+#define EVB_SENSOR_ATIVO   (1 << 0)
+#define EVB_BEEP_ATIVO_OK  (1 << 1)
+
+static bool  g_modo_teste = false;
+static float g_ppm_teste_simulado = 2.5f;
 
 // Estrutura de controle do sistema de monitoramento médico de ozônio
 // Mantém estado operacional e histórico para decisões automatizadas
@@ -35,6 +65,9 @@ typedef struct {
     bool sensor_estavel;                // Indicador de estabilidade do sensor
     int leituras_estabilidade;          // Contador para período de estabilização
 } SistemaMonitoramento;
+
+
+
 
 // Inicialização do sistema de monitoramento de ozônio
 // Configura parâmetros operacionais e limites de segurança para os 5 níveis
@@ -111,7 +144,7 @@ void ativar_alarme(SistemaMonitoramento *sistema) {
         // Geração de sequência sonora de alerta (2000 Hz, 5 repetições)
         for (int i = 0; i < 5; i++) {
             play_tone(BUZZER_PIN, 2000, 200);           // Tom de frequência 2000 Hz por 200ms
-            sleep_ms(200);                              // Pausa entre tons para clareza auditiva
+            vTaskDelay(pdMS_TO_TICKS(200));                              // Pausa entre tons para clareza auditiva
         }
         printf("🔊 ALARME SONORO ATIVADO!\n");
     }
@@ -130,7 +163,7 @@ void ativar_ventilacao(SistemaMonitoramento *sistema) {
         // Operação do motor de passo para circulação de ar (100 passos)
         for (int volta = 0; volta < 100; volta++) {
             gira_horario();                             // Rotação no sentido horário
-            sleep_ms(5);                                // Controle de velocidade: 5ms por passo
+            vTaskDelay(pdMS_TO_TICKS(5));                                // Controle de velocidade: 5ms por passo
         }
         
         gpio_put(LED_STATUS, 0);
@@ -215,7 +248,7 @@ void processar_leitura(SistemaMonitoramento *sistema, float ppm) {
     
     // LED onboard pisca a cada leitura (como no original)
     gpio_put(LED_ONBOARD, 1);
-    sleep_ms(50);
+    vTaskDelay(pdMS_TO_TICKS(50));
     gpio_put(LED_ONBOARD, 0);
     
     printf("\n");
@@ -358,7 +391,7 @@ void reset_sensor_ze14(void) {
         
         // Aguardar resposta
         printf("⏳ Aguardando resposta...\n");
-        sleep_ms(200);
+        vTaskDelay(pdMS_TO_TICKS(200));
         
         // Verificar resposta
         if (uart_is_readable(uart1)) {
@@ -391,7 +424,7 @@ void reset_sensor_ze14(void) {
             printf("❌ Nenhuma resposta recebida\n");
         }
         
-        sleep_ms(500); // Intervalo entre comandos
+        vTaskDelay(pdMS_TO_TICKS(500)); // Intervalo entre comandos
     }
     
     printf("\n⚠️  RESET COMPLETO - Verificando se sensor voltou ao modo normal...\n");
@@ -619,126 +652,75 @@ void simular_dados_ozonio(uint8_t *buffer, float ppm_desejado) {
     printf("   • Checksum calculado: 0x%02X\n", buffer[8]);
 }
 
-// Função principal do sistema de monitoramento de ozônio
-// Implementa inicialização de hardware, detecção de sensor e loop de monitoramento
-int main() {
-    stdio_init_all();                                   // Inicialização padrão do sistema Pico
-    
-    printf("\n🏥 MONITORAMENTO DE OZÔNIO EM CLÍNICAS DE OZONIOTERAPIA\n");
-    printf("=======================================================\n");
-    printf("Sistema IoT de Baixo Custo | Versão: 1.0\n");
-    printf("GPIO TX: 8 | GPIO RX: 9 | Sensor: ZE14-O3\n");
-    printf("Autores: J.W.M.Andrade, M.Gonçales, R.L.A.Melo, G.A.Santos\n\n");
-    
-    // Período de estabilização do sistema antes da operação
-    printf("⏳ Inicializando sistema...\n");
-            sleep_ms(1000);                                     // Delay para estabilização de hardware
-    
-    // Sequência de inicialização de periféricos
-    printf("🔧 Configurando UART...\n");
-    uart_init_custom();                                 // Configuração UART1 para comunicação com sensor
-    
-    printf("🔊 Configurando buzzer...\n");
-    pwm_init_buzzer(BUZZER_PIN);                     // Inicialização PWM para alertas sonoros
-    
-    printf("💡 Configurando LEDs...\n");
-    gpio_init(LED_ONBOARD);                          // LED onboard da Pico
-    gpio_set_dir(LED_ONBOARD, GPIO_OUT);
-    gpio_init(LED_STATUS);                           // LED de status externo
-    gpio_set_dir(LED_STATUS, GPIO_OUT);
-    
-    // Piscar LEDs rapidamente para teste
-    for (int i = 0; i < 5; i++) {
-        gpio_put(LED_ONBOARD, 1);
-        gpio_put(LED_STATUS, 1);
-        sleep_ms(100);
-        gpio_put(LED_ONBOARD, 0);
-        gpio_put(LED_STATUS, 0);
-        sleep_ms(100);
+
+// ---- Auxiliares UART/ZE14 ----
+// Envia comando passivo 0x86 e tenta ler resposta; devolve true se ppm válido (>0).
+static bool ze14_leitura_passiva(float *out_ppm, uint8_t *rxbuf, int *out_len) {
+    static const uint8_t cmd_leitura[9] = {0xFF,0x01,0x86,0x00,0x00,0x00,0x00,0x00,0x79};
+    bool ok = false;
+    int n = 0;
+    if (xSemaphoreTake(mtx_uart, pdMS_TO_TICKS(300)) == pdTRUE) {
+        // Limpa RX e envia o comando
+        while (uart_is_readable(uart1)) (void)uart_getc(uart1);
+        for (int i = 0; i < 9; i++) uart_putc_raw(uart1, cmd_leitura[i]);
+
+        // Aguarda resposta breve
+        TickType_t t0 = xTaskGetTickCount();
+        while ((xTaskGetTickCount() - t0) < pdMS_TO_TICKS(250)) {
+            while (uart_is_readable(uart1) && n < 20) rxbuf[n++] = uart_getc(uart1);
+            if (n >= 9) break;
+            vTaskDelay(pdMS_TO_TICKS(5));
+        }
+        xSemaphoreGive(mtx_uart);
     }
-    printf("💡 LEDs configurados e testados!\n");
-    
-    printf("⚙️  Configurando motor de passo...\n");
-    inicializa_pinos();                               // Configuração GPIO para controle de ventilação
-    
-    // Sequência de autoteste dos componentes de hardware
-    printf("\n🧪 TESTE DE COMPONENTES:\n");
-    printf("🔊 Testando buzzer...");
-    // Som original de inicialização - simples e eficaz
-    gpio_put(LED_ONBOARD, 1);                           // Acender LED durante o teste
-    play_tone(BUZZER_PIN, 1000, 500);                   // Teste PWM: 1000Hz por 500ms (original)
-    gpio_put(LED_ONBOARD, 0);                           // Apagar LED
-    printf(" ✅ FUNCIONANDO\n");
-    
-    printf("⚙️  Testando motor...");
-    gpio_put(LED_STATUS, 1);                             // Acender LED de status durante teste motor
-    for (int i = 0; i < 10; i++) {                       // Teste motor: 10 passos horários (original)
-        gira_horario();
-        sleep_ms(10);                                    // Controle de velocidade para teste
+    *out_len = n;
+
+    // Decodifica 0x86 direto (bytes 2-3, fator 0.1)
+    if (n >= 9 && rxbuf[0] == 0xFF && rxbuf[1] == 0x86) {
+        uint16_t raw = ((uint16_t)rxbuf[2] << 8) | rxbuf[3];
+        *out_ppm = raw * 0.1f;
+        ok = (raw > 0);
     }
-    gpio_put(LED_STATUS, 0);                             // Apagar LED
-    printf(" ✅ FUNCIONANDO\n");
-    
-    // Inicialização do driver do sensor ZE14-O3
-    printf("\n🌬️  Inicializando sensor ZE14O3...\n");
+    return ok;
+}
+
+// Força modo ativo (0x78 0x04) – uma vez
+static void ze14_forcar_modo_ativo(void) {
+    static const uint8_t cmd_ativo[9] = {0xFF,0x01,0x78,0x04,0x00,0x00,0x00,0x00,0x83};
+    if (xSemaphoreTake(mtx_uart, pdMS_TO_TICKS(500)) == pdTRUE) {
+        while (uart_is_readable(uart1)) (void)uart_getc(uart1);
+        for (int i = 0; i < 9; i++) uart_putc_raw(uart1, cmd_ativo[i]);
+        xSemaphoreGive(mtx_uart);
+    }
+}
+
+// ---- TASK: aquisição do sensor (modo ativo com fallback passivo e logs completos) ----
+static void task_sensor(void *arg) {
+    (void)arg;
     ZE14_t sensor;
-    ze14_init(&sensor, uart_available, uart_read, uart_begin);  // Configuração callbacks UART
-    
-    // Configuração do sistema de monitoramento médico
-    SistemaMonitoramento sistema;
-    sistema_init(&sistema);                                 // Parâmetros dos 5 níveis de risco
-    
-    // Período de aquecimento obrigatório do sensor de ozônio
-    printf("⏰ Aguardando aquecimento do sensor (10 segundos)...\n");
-    for (int i = 10; i > 0; i--) {
-        printf("⏱️  %d segundos...\r", i);
-        sleep_ms(1000);                                     // Countdown para estabilização térmica
-    }
-    printf("\n\n✅ SISTEMA PRONTO PARA OPERAÇÃO!\n");
-    printf("=====================================\n\n");
-    
-    // Configuração forçada do sensor para MODO ATIVO AUTOMÁTICO
-    bool sensor_ativo = false;
-    
+    ze14_init(&sensor, uart_available, uart_read, uart_begin);
+
     printf("🔄 Configurando sensor para MODO ATIVO AUTOMÁTICO...\n");
     printf("📋 O sensor enviará dados automaticamente a cada segundo\n");
-    
-    // Enviar comando para forçar modo ativo (0x78 0x04)
-    uint8_t comando_ativo[] = {0xFF, 0x01, 0x78, 0x04, 0x00, 0x00, 0x00, 0x00, 0x83};
-    
-    printf("📤 Enviando comando de modo ativo: ");
-    for (int i = 0; i < 9; i++) {
-        printf("%02X ", comando_ativo[i]);
-    }
-    printf("\n");
-    
-    // Limpar buffer e enviar comando
-    while (uart_is_readable(uart1)) {
-        uart_getc(uart1);
-    }
-    
-    for (int i = 0; i < 9; i++) {
-        uart_putc_raw(uart1, comando_ativo[i]);
-    }
-    
+    ze14_forcar_modo_ativo();
     printf("⏳ Aguardando confirmação (3 segundos)...\n");
-            sleep_ms(1000);  // Tempo para sensor processar e entrar em modo ativo
-    
-    // Verificar se entrou em modo ativo testando algumas leituras
-    printf("🧪 Testando modo ativo (máximo 5 tentativas)...\n");
+    vTaskDelay(pdMS_TO_TICKS(3000));
+
+    // Tentativas de confirmar ativo, conforme seu main
+    bool sensor_ativo_flag = false;
     for (int i = 0; i < 5; i++) {
-        float ppm_teste = ze14_get_ppm(&sensor);
-        if (ppm_teste >= 0) {
-            sensor_ativo = true;
+        float ppm_t = ze14_get_ppm(&sensor);
+        if (ppm_t >= 0) {
+            sensor_ativo_flag = true;
+            xEventGroupSetBits(eg_flags, EVB_SENSOR_ATIVO);
             printf("✅ SUCESSO! Sensor configurado em modo ATIVO automático!\n");
             printf("📡 Sensor enviará dados automaticamente a cada segundo\n");
             break;
         }
         printf("⏳ Tentativa %d/5 - Aguardando dados automáticos...\n", i + 1);
-        sleep_ms(2000);  // Aguardar 2 segundos entre tentativas
+        vTaskDelay(pdMS_TO_TICKS(2000));
     }
-    
-    if (!sensor_ativo) {
+    if (!sensor_ativo_flag) {
         printf("⚠️ ATENÇÃO: Sensor não respondeu em modo ativo\n");
         printf("🔧 Possíveis causas:\n");
         printf("   • Sensor não conectado\n");
@@ -746,323 +728,369 @@ int main() {
         printf("   • Sensor com problema\n");
         printf("📋 Sistema continuará apenas escutando dados automáticos...\n");
     }
-    
-    // MODO DE TESTE: Ativar para simular dados de ozônio (comentar para desabilitar)
-    bool modo_teste = false;                                  // TRUE = modo teste, FALSE = modo normal
-    float ppm_teste_simulado = 2.5f;                         // Concentração de teste (2.5 ppm = NÍVEL 3)
-    
-    printf("\n🔧 CONFIGURAÇÃO DO SISTEMA:\n");
-    if (modo_teste) {
-        printf("🧪 MODO TESTE ATIVADO - Simulando %.1f ppm de ozônio\n", ppm_teste_simulado);
-        printf("⚠️  ATENÇÃO: Sistema funcionando com dados simulados!\n");
-    } else {
-            printf("📡 MODO NORMAL - Sensor real conectado\n");
-    printf("📡 MODO ATIVO AUTOMÁTICO - Apenas escutando dados automáticos\n");
-    printf("📋 Sistema configurado para receber dados a cada segundo automaticamente\n");
-    }
-    printf("════════════════════════════════════════════════════════════════\n\n");
-    
-    // Loop principal de monitoramento contínuo de ozônio
-    while (true) {
-        float ppm = -1.0f;                                  // Inicialização com valor inválido
-        
-        if (modo_teste) {
-            // MODO TESTE: Simular dados de ozônio
+
+    // Laço periódico de 1 Hz
+    TickType_t tick_ref = xTaskGetTickCount();
+    int tentativas_sem_auto = 0;
+
+    for (;;) {
+        medida_o3_t m = { .ppm = -4.0f, .via_ativo = false, .frame_ok = false, .frame_len = 0 };
+
+        if (g_modo_teste) {
+            // ===== MODO TESTE =====
             uint8_t dados_simulados[9];
-            simular_dados_ozonio(dados_simulados, ppm_teste_simulado);
-            
-            // Simular processamento dos dados
+            simular_dados_ozonio(dados_simulados, g_ppm_teste_simulado);
             printf("📊 PROCESSANDO DADOS SIMULADOS:\n");
             printf("   • Header: 0x%02X 0x%02X ✅\n", dados_simulados[0], dados_simulados[1]);
             printf("   • Protocolo: ZE14-O3 válido ✅\n");
-            printf("   • Concentração: %.1f ppm ✅\n", ppm_teste_simulado);
-            
-            ppm = ppm_teste_simulado;                        // Usar valor simulado
-            printf("✅ DADOS SIMULADOS PROCESSADOS COM SUCESSO!\n");
-            
+            printf("   • Concentração: %.1f ppm ✅\n", g_ppm_teste_simulado);
+            m.ppm = g_ppm_teste_simulado;
+            m.via_ativo = true;
+            m.frame_ok = true;
+            memcpy(m.frame_raw, dados_simulados, 9);
+            m.frame_len = 9;
+            xQueueOverwrite(q_medidas, &m);
+            // marca sensor ativo para sinal sonoro de conexão
+            xEventGroupSetBits(eg_flags, EVB_SENSOR_ATIVO);
+
         } else {
-            // MODO HÍBRIDO INTELIGENTE: Ativo + Passivo
-            static int tentativas_sem_dados = 0;
-            static bool modo_ativo_confirmado = false;
-            static bool modo_passivo_funcionando = false;
-            static int ciclo_comandos = 0;
-            
+            // ===== MODO HÍBRIDO =====
             printf("📡 MODO HÍBRIDO: Tentando dados automáticos + comandos passivos...\n");
-            
-            // PRIMEIRA TENTATIVA: Modo ativo automático
-            ppm = ze14_get_ppm(&sensor);
-            
+
+            // Prioriza ativo
+            float ppm = ze14_get_ppm(&sensor);
             if (ppm >= 0.0f) {
-                // ✅ Dados automáticos funcionando
+                m.ppm = ppm;
+                m.via_ativo = true;
+                m.frame_ok = true;
+                tentativas_sem_auto = 0;
+                xEventGroupSetBits(eg_flags, EVB_SENSOR_ATIVO);
                 printf("✅ DADOS AUTOMÁTICOS RECEBIDOS DO SENSOR!\n");
-                modo_ativo_confirmado = true;
-                modo_passivo_funcionando = false;
-                tentativas_sem_dados = 0;
-                
             } else {
-                // ⚠️ Nenhum dado automático - tentar modo passivo
-                tentativas_sem_dados++;
-                printf("⏳ Sem dados automáticos (tentativa %d/5) - Ativando modo passivo...\n", tentativas_sem_dados);
-                
-                if (tentativas_sem_dados >= 3) {
-                    // 🔄 MODO PASSIVO: Enviar comando de leitura
+                tentativas_sem_auto++;
+                printf("⏳ Sem dados automáticos (tentativa %d/5) - Ativando modo passivo...\n", tentativas_sem_auto);
+                if (tentativas_sem_auto >= 3) {
+                    // Passivo 0x86
                     printf("📤 MODO PASSIVO: Enviando comando de leitura...\n");
-                    
-                    // Comando de leitura passiva: FF 01 86 00 00 00 00 00 79
-                    uint8_t comando_leitura[] = {0xFF, 0x01, 0x86, 0x00, 0x00, 0x00, 0x00, 0x00, 0x79};
-                    
-                    // Limpar buffer e enviar comando
-                    while (uart_is_readable(uart1)) {
-                        uart_getc(uart1);
-                    }
-                    
+                    float ppm_passivo = -1.f;
+                    uint8_t rx[20] = {0};
+                    int n = 0;
+
+                    // Log TX
+                    static const uint8_t cmd_leitura[9] = {0xFF,0x01,0x86,0x00,0x00,0x00,0x00,0x00,0x79};
                     printf("📤 TX: ");
-                    for (int i = 0; i < 9; i++) {
-                        uart_putc_raw(uart1, comando_leitura[i]);
-                        printf("%02X ", comando_leitura[i]);
-                    }
+                    for (int i = 0; i < 9; i++) printf("%02X ", cmd_leitura[i]);
                     printf("\n");
-                    
+
+                    bool ok = ze14_leitura_passiva(&ppm_passivo, rx, &n);
+
                     printf("⏳ Aguardando resposta (500ms)...\n");
-                    sleep_ms(500);
-                    
-                    // Verificar resposta
-                    if (uart_is_readable(uart1)) {
-                        int bytes = 0;
-                        uint8_t resposta[20];
+                    vTaskDelay(pdMS_TO_TICKS(500));
+
+                    // Log RX
+                    if (n > 0) {
                         printf("📥 RX: ");
-                        
-                        while (uart_is_readable(uart1) && bytes < 20) {
-                            resposta[bytes] = uart_getc(uart1);
-                            printf("%02X ", resposta[bytes]);
-                            bytes++;
-                        }
+                        for (int i = 0; i < n; i++) printf("%02X ", rx[i]);
                         printf("\n");
-                        
-                        // Analisar resposta
-                        if (bytes >= 9 && resposta[0] == 0xFF && resposta[1] == 0x2A) {
+                    }
+
+                    if (ok) {
+                        // Decodifica como no main
+                        printf("✅ SUCESSO! Dados recebidos via protocolo ZE14-O3 comando (0xFF 0x86)!\n");
+                        uint16_t concentracao_raw = ((uint16_t)rx[2] << 8) | rx[3];
+                        float ppm_comando = concentracao_raw * 0.1f;
+
+                        printf("📊 ANÁLISE DO PROTOCOLO 0x86:\n");
+                        printf("   • Bytes 2-3: 0x%02X%02X (%d decimal)\n", rx[2], rx[3], concentracao_raw);
+                        printf("   • Concentração: %.3f ppm\n", ppm_comando);
+
+                        if (concentracao_raw > 0) {
+                            m.ppm = ppm_comando;
+                            m.via_ativo = false;
+                            m.frame_ok = true;
+                            memcpy(m.frame_raw, rx, n);
+                            m.frame_len = n;
+
+                            // Sinalização visual da barra
+                            printf("\n📊 SINALIZAÇÃO VISUAL PROTOCOLO 0x86:\n");
+                            printf("🌬️  CONCENTRAÇÃO: %.1f ppm\n", ppm_comando);
+                            printf("📊 BARRA DE NÍVEIS: ");
+                            int nivel = (int)(ppm_comando * 0.2f);
+                            for (int i = 0; i < 20; i++) {
+                                float valor_i = i * 5.0f;
+                                if (i < nivel && valor_i <= 1.0f) printf("🟢");
+                                else if (i < nivel && valor_i <= 2.0f) printf("🟡");
+                                else if (i < nivel && valor_i <= 5.0f) printf("🟠");
+                                else if (i < nivel && valor_i <= 8.0f) printf("🔴");
+                                else if (i < nivel && valor_i <= 10.0f) printf("🚨");
+                                else if (i < nivel) printf("💀");
+                                else printf("⬜");
+                            }
+                            printf(" [%.1fppm / 100]\n", ppm_comando);
+
+                            if (ppm_comando < 0.1f) printf("🏷️  CLASSIFICAÇÃO: ⚪ ABAIXO DO LIMITE\n");
+                            else if (ppm_comando < 1.0f) printf("🏷️  CLASSIFICAÇÃO: 🟢 NÍVEL 1: DETECTÁVEL\n");
+                            else if (ppm_comando < 2.0f) printf("🏷️  CLASSIFICAÇÃO: 🟡 NÍVEL 2: BAIXO\n");
+                            else if (ppm_comando < 5.0f) printf("🏷️  CLASSIFICAÇÃO: 🟠 NÍVEL 3: MODERADO\n");
+                            else if (ppm_comando < 8.0f) printf("🏷️  CLASSIFICAÇÃO: 🔴 NÍVEL 4: ALTO\n");
+                            else if (ppm_comando < 10.0f) printf("🏷️  CLASSIFICAÇÃO: 🚨 NÍVEL 5: CRÍTICO\n");
+                            else if (ppm_comando <= 100) printf("🏷️  CLASSIFICAÇÃO: 💀 NÍVEL 6: LETAL\n");
+                            else printf("🏷️  CLASSIFICAÇÃO: ☠️ EXTREMO: MORTE CERTA!\n");
+
+                            xEventGroupSetBits(eg_flags, EVB_SENSOR_ATIVO);
+                        } else {
+                            // Zero – manter como inválido
+                            m.ppm = 0.0f;
+                        }
+                    } else {
+                        // Tentar decodificação “oficial” 0x2A se aplicável
+                        if (n >= 9 && rx[0] == 0xFF && rx[1] == 0x2A) {
                             printf("✅ SUCESSO! Dados recebidos via protocolo ZE14-O3 padrão (0xFF 0x2A)!\n");
-                            
-                            // Usar decodificador oficial
-                            float ppm_passivo = decodificar_frame_ze14_oficial(resposta);
-                            ZE14_SensorInfo info = detectar_tipo_sensor_ze14(resposta);
-                            
-                            if (ppm_passivo >= 0.0f && info.is_valid) {
-                                ppm = ppm_passivo;
-                                modo_passivo_funcionando = true;
+                            float ppm_oficial = decodificar_frame_ze14_oficial(rx);
+                            ZE14_SensorInfo info = detectar_tipo_sensor_ze14(rx);
+                            if (ppm_oficial >= 0.0f && info.is_valid) {
+                                m.ppm = ppm_oficial;
+                                m.via_ativo = false;
+                                m.frame_ok = true;
+                                memcpy(m.frame_raw, rx, n);
+                                m.frame_len = n;
                                 printf("🎯 SENSOR FUNCIONANDO EM MODO PASSIVO!\n");
                                 printf("   • Tipo: %s\n", info.sensor_type);
                                 printf("   • Faixa: 0-%.0f ppm\n", info.range_ppm);
-                            }
-                        } else if (bytes >= 9 && resposta[0] == 0xFF && resposta[1] == 0x86) {
-                            printf("✅ SUCESSO! Dados recebidos via protocolo ZE14-O3 comando (0xFF 0x86)!\n");
-                            
-                            // Extrair concentração dos bytes 2-3 (protocolo 0x86)
-                            uint16_t concentracao_raw = (resposta[2] << 8) | resposta[3];
-                            float ppm_comando = concentracao_raw * 0.1f;
-                            
-                            printf("📊 ANÁLISE DO PROTOCOLO 0x86:\n");
-                            printf("   • Bytes 2-3: 0x%02X%02X (%d decimal)\n", resposta[2], resposta[3], concentracao_raw);
-                            printf("   • Concentração: %.3f ppm\n", ppm_comando);
-                            
-                            // Validar se é uma leitura válida (não zero)
-                            if (concentracao_raw > 0) {
-                                ppm = ppm_comando;
-                                modo_passivo_funcionando = true;
-                                printf("🎯 SENSOR FUNCIONANDO EM MODO COMANDO!\n");
-                                printf("   • Protocolo: ZE14-O3 modo comando (0x86)\n");
-                                printf("   • Concentração: %.1f ppm\n", ppm_comando);
-                                printf("   • Status: DADOS VÁLIDOS ✅\n");
-                                
-                                // EXIBIR SINALIZAÇÃO VISUAL IMEDIATA para protocolo 0x86
-                                printf("\n📊 SINALIZAÇÃO VISUAL PROTOCOLO 0x86:\n");
-                                printf("🌬️  CONCENTRAÇÃO: %.1f ppm\n", ppm_comando);
-                                
-                                // Barra visual imediata
-                                printf("📊 BARRA DE NÍVEIS: ");
-                                int nivel = (int)(ppm_comando * 0.2f);
-                                for (int i = 0; i < 20; i++) {
-                                    float valor_i = i * 5.0f;
-                                    if (i < nivel && valor_i <= 1.0f) printf("🟢");
-                                    else if (i < nivel && valor_i <= 2.0f) printf("🟡");
-                                    else if (i < nivel && valor_i <= 5.0f) printf("🟠");
-                                    else if (i < nivel && valor_i <= 8.0f) printf("🔴");
-                                    else if (i < nivel && valor_i <= 10.0f) printf("🚨");
-                                    else if (i < nivel) printf("💀");
-                                    else printf("⬜");
-                                }
-                                printf(" [%.1fppm / 100]\n", ppm_comando);
-                                
-                                // Classificação do nível
-                                if (ppm_comando < 0.1f) printf("🏷️  CLASSIFICAÇÃO: ⚪ ABAIXO DO LIMITE\n");
-                                else if (ppm_comando < 1.0f) printf("🏷️  CLASSIFICAÇÃO: 🟢 NÍVEL 1: DETECTÁVEL\n");
-                                else if (ppm_comando < 2.0f) printf("🏷️  CLASSIFICAÇÃO: 🟡 NÍVEL 2: BAIXO\n");
-                                else if (ppm_comando < 5.0f) printf("🏷️  CLASSIFICAÇÃO: 🟠 NÍVEL 3: MODERADO\n");
-                                else if (ppm_comando < 8.0f) printf("🏷️  CLASSIFICAÇÃO: 🔴 NÍVEL 4: ALTO\n");
-                                else if (ppm_comando < 10.0f) printf("🏷️  CLASSIFICAÇÃO: 🚨 NÍVEL 5: CRÍTICO\n");
-                                else if (ppm_comando <= 100) printf("🏷️  CLASSIFICAÇÃO: 💀 NÍVEL 6: LETAL\n");
-                                else printf("🏷️  CLASSIFICAÇÃO: ☠️ EXTREMO: MORTE CERTA!\n");
-                                
-                            } else {
-                                printf("⚠️  Concentração zero - aguardando ozônio...\n");
-                                
-                                // Exibir barra visual mesmo para concentração zero
-                                printf("📊 BARRA DE NÍVEIS: ");
-                                for (int i = 0; i < 20; i++) {
-                                    printf("⬜");
-                                }
-                                printf(" [0.0ppm / 100]\n");
-                                printf("🏷️  CLASSIFICAÇÃO: ⚪ SEM OZÔNIO DETECTADO\n");
+                                xEventGroupSetBits(eg_flags, EVB_SENSOR_ATIVO);
                             }
                         } else {
-                            printf("⚠️  Resposta não reconhecida:\n");
-                            printf("   • Header: 0x%02X 0x%02X\n", resposta[0], resposta[1]);
-                            printf("   • Esperado: 0xFF 0x2A (padrão) ou 0xFF 0x86 (comando)\n");
+                            printf("❌ Sem resposta válida no modo passivo\n");
+                            // Opcionalmente, reset após falhas sucessivas
+                            printf("🔄 Tentando reset completo do sensor...\n");
+                            reset_sensor_ze14();
                         }
-                    } else {
-                        printf("❌ Sem resposta no modo passivo\n");
                     }
-                    
-                    // Resetar contador para próxima tentativa
-                    if (!modo_passivo_funcionando) {
-                        tentativas_sem_dados = 0;
-                        printf("🔄 Tentando reset completo...\n");
-                        reset_sensor_ze14();
-                    }
+                    tentativas_sem_auto = 0;
                 }
             }
+
+            // Publica a medida (válida ou erro)
+            xQueueOverwrite(q_medidas, &m);
         }
-        
-        if (ppm >= 0) {
-            // VALIDAÇÃO ADICIONAL: Rejeitar valores suspeitos
-            if (ppm == 0.0f) {
-                printf("🔍 LEITURA ZERO - Sensor em ambiente limpo ou erro\n");
-                // Não processar leituras zero como alarme
-                sleep_ms(1000);
-                continue;
-            }
-            
-            // Processar apenas leituras válidas e não-zero
-            processar_leitura(&sistema, ppm);
-            
-            // Se estava em modo passivo e agora funciona, mudar para ativo
-            if (!sensor_ativo) {
-                sensor_ativo = true;
-                printf("🔄 Sensor agora respondendo - Mudando para modo ativo\n");
-                // Som de confirmação de conexão
-                play_tone(BUZZER_PIN, 1000, 200);
-                printf("🔊 Som de confirmação de conexão reproduzido!\n");
-            }
-            
-            // Sistema de feedback sonoro e visual diferenciado por nível de risco
-            // Implementa 6 padrões sonoros distintos para alertas médicos + LEDs
-            printf("🔊 SISTEMA DE SONS OTIMIZADO PARA MLT-8530 - Intensidade crescente!\n");
-            if (ppm >= 0.1f && ppm < 1.0f) {
-                // NÍVEL 1: OXÍMETRO — bip único e suave (menos urgente)
-                gpio_put(LED_ONBOARD, 1);
-                play_tone(BUZZER_PIN, 2000, 80);        // 2.0 kHz - faixa audível MLT-8530
-                gpio_put(LED_ONBOARD, 0);
-                printf("🎵 NÍVEL 1: OXÍMETRO (2000 Hz, 80ms) — Monitoramento\n");
-                
-            } else if (ppm >= 1.0f && ppm < 2.0f) {
-                // NÍVEL 2: BATIMENTO — dois bipes espaçados (pouco urgente)
-                gpio_put(LED_STATUS, 1);
-                play_tone(BUZZER_PIN, 2200, 80);        // 2.2 kHz - faixa audível MLT-8530
-                gpio_put(LED_STATUS, 0);
-                sleep_ms(120);
-                gpio_put(LED_STATUS, 1);
-                play_tone(BUZZER_PIN, 2200, 80);        // 2.2 kHz - faixa audível MLT-8530
-                gpio_put(LED_STATUS, 0);
-                printf("🎵 NÍVEL 2: BATIMENTO (2200 Hz x2) — Tum-tum\n");
-                
-            } else if (ppm >= 2.0f && ppm < 5.0f) {
-                // NÍVEL 3: VENTILADOR — três bipes moderados (urgência média)
-                for (int i = 0; i < 3; i++) {
-                    gpio_put(LED_STATUS, 1);
-                    play_tone(BUZZER_PIN, 2400, 70);    // 2.4 kHz - faixa audível MLT-8530
-                    gpio_put(LED_STATUS, 0);
-                    sleep_ms(80);
-                }
-                printf("🎵 NÍVEL 3: VENTILADOR (2400 Hz x3) — Respiração\n");
-                
-            } else if (ppm >= 5.0f && ppm < 8.0f) {
-                // NÍVEL 4: MONITOR — sequência ascendente (urgência alta)
-                gpio_put(LED_ONBOARD, 1); gpio_put(LED_STATUS, 1);
-                play_tone(BUZZER_PIN, 2600, 60);        // 2.6 kHz - faixa audível MLT-8530
-                sleep_ms(40);
-                play_tone(BUZZER_PIN, 2800, 60);        // 2.8 kHz - faixa audível MLT-8530
-                sleep_ms(40);
-                play_tone(BUZZER_PIN, 3000, 60);        // 3.0 kHz - faixa audível MLT-8530
-                gpio_put(LED_ONBOARD, 0); gpio_put(LED_STATUS, 0);
-                printf("🎵 NÍVEL 4: MONITOR (2600→3000 Hz) — Alarme\n");
-                
-            } else if (ppm >= 8.0f && ppm < 10.0f) {
-                // NÍVEL 5: DESFIBRILADOR — alternância rápida e aguda (muito urgente)
-                for (int i = 0; i < 2; i++) {
-                    gpio_put(LED_ONBOARD, 1);
-                    play_tone(BUZZER_PIN, 3200, 50);    // 3.2 kHz - faixa audível MLT-8530
-                    gpio_put(LED_ONBOARD, 0);
-                    sleep_ms(20);
-                    gpio_put(LED_STATUS, 1);
-                    play_tone(BUZZER_PIN, 3600, 50);    // 3.6 kHz - faixa audível MLT-8530
-                    gpio_put(LED_STATUS, 0);
-                    sleep_ms(20);
-                }
-                printf("🎵 NÍVEL 5: DESFIBRILADOR (3200/3600 Hz) — Emergência\n");
-                
-            } else if (ppm >= 10.0f) {
-                // NÍVEL 6: FLATLINE — tom contínuo + pulsos críticos (máxima urgência)
-                printf("💀 FLATLINE — NÍVEL LETAL!\n");
-                gpio_put(LED_ONBOARD, 1); gpio_put(LED_STATUS, 1);
-                play_tone(BUZZER_PIN, 4000, 300);       // 4.0 kHz - faixa audível MLT-8530
-                gpio_put(LED_ONBOARD, 0); gpio_put(LED_STATUS, 0);
-                    sleep_ms(50);
-                for (int i = 0; i < 3; i++) {
-                    gpio_put(LED_ONBOARD, 1); gpio_put(LED_STATUS, 1);
-                    play_tone(BUZZER_PIN, 4000, 40);    // 4.0 kHz - faixa audível MLT-8530
-                    gpio_put(LED_STATUS, 0);
-                    sleep_ms(40);
-                }
-                printf("🎵 NÍVEL 6: FLATLINE (4000 Hz contínuo + pulsos) — CRÍTICO\n");
-            }
-                } else {
-            // Tratamento de erro com diagnóstico detalhado
-            // Implementa códigos de erro específicos para troubleshooting
-            printf("\n⚠️  ERRO NA LEITURA DO SENSOR\n");
-            printf("═══════════════════════════════════\n");
-            if (ppm == -4.0f) {
-                printf("📡 Status: Sensor não transmitindo dados\n");
-                printf("🔧 Ação: Verificar modo passivo/ativo\n");
-                printf("📋 Causa possível: Buffer UART vazio\n");
-            } else if (ppm == -1.0f) {
-                printf("📡 Status: Erro de comunicação UART\n");
-                printf("🔧 Ação: Verificar conexões físicas\n");
-            } else if (ppm == -2.0f) {
-                printf("📡 Status: Checksum inválido\n");
-                printf("🔧 Ação: Interferência ou ruído\n");
-            } else if (ppm == -3.0f) {
-                printf("📡 Status: Timeout de comunicação\n");
-                printf("🔧 Ação: Verificar baud rate\n");
-             } else {
-                printf("📡 Status: Erro desconhecido (código: %.1f)\n", ppm);
-                printf("🔧 Ação: Verificar sensor e configurações\n");
-            }
-            printf("⏱️  Próxima tentativa em 3 segundos...\n");
-            printf("═══════════════════════════════════\n");
-        }
-        
-        // Cronometragem precisa: garantir exatamente 1000ms entre leituras
-        uint32_t tempo_atual = to_ms_since_boot(get_absolute_time());
-        static uint32_t tempo_ultima_leitura = 0;
-        
-        if (tempo_ultima_leitura == 0) {
-            tempo_ultima_leitura = tempo_atual;
-        }
-        
-        uint32_t tempo_decorrido = tempo_atual - tempo_ultima_leitura;
-        if (tempo_decorrido < 1000) {
-            sleep_ms(1000 - tempo_decorrido);               // Compensa o tempo já gasto
-        }
-        tempo_ultima_leitura = to_ms_since_boot(get_absolute_time());
+
+        // Marca 1 Hz estável
+        vTaskDelayUntil(&tick_ref, pdMS_TO_TICKS(PERIODO_SENSOR_MS));
     }
 }
+
+// ---- TASK: alarmes/atuadores, classificação e mensagens de erro detalhadas ----
+static void task_alarme(void *arg) {
+    (void)arg;
+    SistemaMonitoramento sistema;
+    sistema_init(&sistema);
+
+    for (;;) {
+        medida_o3_t m;
+        if (xQueueReceive(q_medidas, &m, portMAX_DELAY) == pdTRUE) {
+            EventBits_t flags = xEventGroupGetBits(eg_flags);
+
+            // Beep de “conectado” na transição 0 -> 1
+            if ((flags & EVB_SENSOR_ATIVO) && !(flags & EVB_BEEP_ATIVO_OK)) {
+                if (xSemaphoreTake(mtx_pwm, pdMS_TO_TICKS(100)) == pdTRUE) {
+                    play_tone(BUZZER_PIN, 1000, 200);
+                    xSemaphoreGive(mtx_pwm);
+                }
+                printf("🔊 Som de confirmação de conexão reproduzido!\n");
+                xEventGroupSetBits(eg_flags, EVB_BEEP_ATIVO_OK);
+            }
+
+            // Erros e zeros com mensagens detalhadas (como no main)
+            if (m.ppm <= 0.0f) {
+                printf("\n⚠️  ERRO NA LEITURA DO SENSOR\n");
+                printf("═══════════════════════════════════\n");
+                if (m.ppm == -4.0f) {
+                    printf("📡 Status: Sensor não transmitindo dados\n");
+                    printf("🔧 Ação: Verificar modo passivo/ativo\n");
+                    printf("📋 Causa possível: Buffer UART vazio\n");
+                } else if (m.ppm == -1.0f) {
+                    printf("📡 Status: Erro de comunicação UART\n");
+                    printf("🔧 Ação: Verificar conexões físicas\n");
+                } else if (m.ppm == -2.0f) {
+                    printf("📡 Status: Checksum inválido\n");
+                    printf("🔧 Ação: Interferência ou ruído\n");
+                } else if (m.ppm == -3.0f) {
+                    printf("📡 Status: Timeout de comunicação\n");
+                    printf("🔧 Ação: Verificar baud rate\n");
+                } else if (m.ppm == 0.0f) {
+                    printf("🔍 LEITURA ZERO - Sensor em ambiente limpo ou erro\n");
+                } else {
+                    printf("📡 Status: Erro desconhecido (código: %.1f)\n", m.ppm);
+                    printf("🔧 Ação: Verificar sensor e configurações\n");
+                }
+                printf("⏱️  Próxima tentativa em 3 segundos...\n");
+                printf("═══════════════════════════════════\n");
+                vTaskDelay(pdMS_TO_TICKS(3000));
+                continue;
+            }
+
+            // Leitura válida: processa lógica clínica
+            processar_leitura(&sistema, m.ppm);
+
+            // Padrões sonoros/LEDs (idênticos ao main)
+            if (xSemaphoreTake(mtx_pwm, pdMS_TO_TICKS(50)) == pdTRUE) {
+                if (m.ppm >= 0.1f && m.ppm < 1.0f) {
+                    gpio_put(LED_ONBOARD, 1); play_tone(BUZZER_PIN, 2000, 80); gpio_put(LED_ONBOARD, 0);
+                    printf("🎵 NÍVEL 1: OXÍMETRO (2000 Hz, 80ms) — Monitoramento\n");
+                } else if (m.ppm < 2.0f) {
+                    gpio_put(LED_STATUS, 1); play_tone(BUZZER_PIN, 2200, 80); gpio_put(LED_STATUS, 0);
+                    vTaskDelay(pdMS_TO_TICKS(120));
+                    gpio_put(LED_STATUS, 1); play_tone(BUZZER_PIN, 2200, 80); gpio_put(LED_STATUS, 0);
+                    printf("🎵 NÍVEL 2: BATIMENTO (2200 Hz x2) — Tum-tum\n");
+                } else if (m.ppm < 5.0f) {
+                    for (int i = 0; i < 3; i++) {
+                        gpio_put(LED_STATUS, 1); play_tone(BUZZER_PIN, 2400, 70); gpio_put(LED_STATUS, 0);
+                        vTaskDelay(pdMS_TO_TICKS(80));
+                    }
+                    printf("🎵 NÍVEL 3: VENTILADOR (2400 Hz x3) — Respiração\n");
+                } else if (m.ppm < 8.0f) {
+                    gpio_put(LED_ONBOARD,1); gpio_put(LED_STATUS,1);
+                    play_tone(BUZZER_PIN, 2600, 60); vTaskDelay(pdMS_TO_TICKS(40));
+                    play_tone(BUZZER_PIN, 2800, 60); vTaskDelay(pdMS_TO_TICKS(40));
+                    play_tone(BUZZER_PIN, 3000, 60);
+                    gpio_put(LED_ONBOARD,0); gpio_put(LED_STATUS,0);
+                    printf("🎵 NÍVEL 4: MONITOR (2600→3000 Hz) — Alarme\n");
+                } else if (m.ppm < 10.0f) {
+                    for (int i = 0; i < 2; i++) {
+                        gpio_put(LED_ONBOARD,1); play_tone(BUZZER_PIN, 3200, 50); gpio_put(LED_ONBOARD,0);
+                        vTaskDelay(pdMS_TO_TICKS(20));
+                        gpio_put(LED_STATUS,1);  play_tone(BUZZER_PIN, 3600, 50); gpio_put(LED_STATUS,0);
+                        vTaskDelay(pdMS_TO_TICKS(20));
+                    }
+                    printf("🎵 NÍVEL 5: DESFIBRILADOR (3200/3600 Hz) — Emergência\n");
+                } else {
+                    printf("💀 FLATLINE — NÍVEL LETAL!\n");
+                    gpio_put(LED_ONBOARD,1); gpio_put(LED_STATUS,1);
+                    play_tone(BUZZER_PIN, 4000, 300);
+                    gpio_put(LED_ONBOARD,0); gpio_put(LED_STATUS,0);
+                    vTaskDelay(pdMS_TO_TICKS(50));
+                    for (int i = 0; i < 3; i++) {
+                        gpio_put(LED_ONBOARD,1); gpio_put(LED_STATUS,1);
+                        play_tone(BUZZER_PIN, 4000, 40);
+                        gpio_put(LED_STATUS,0);
+                        vTaskDelay(pdMS_TO_TICKS(40));
+                    }
+                    printf("🎵 NÍVEL 6: FLATLINE (4000 Hz contínuo + pulsos) — CRÍTICO\n");
+                }
+                xSemaphoreGive(mtx_pwm);
+            }
+        }
+    }
+}
+
+
+static void task_mqtt_pub(void *arg){
+    (void)arg;
+    QueueHandle_t q = o3_app_queue();
+    char payload[160];
+
+    while(!mqtt_agent_is_connected()) vTaskDelay(pdMS_TO_TICKS(500));
+
+    for(;;){
+        medida_o3_t m;
+        if(xQueueReceive(q, &m, pdMS_TO_TICKS(1500)) != pdTRUE) continue;
+
+        unsigned long ts = to_ms_since_boot(get_absolute_time());
+        int n = snprintf(payload, sizeof(payload),
+                         "{\"ppm\":%.3f,\"via\":\"%s\",\"ts_ms\":%lu}",
+                         (double)m.ppm, m.via_ativo ? "ativo" : "passivo", ts);
+        if(n > 0 && n < (int)sizeof(payload)){
+            if(!mqtt_agent_publish(TOPIC_PPM, (const uint8_t*)payload, (size_t)n, MQTTQoS1, 2000)){
+                /* Se falhar, aguarda reconexão do agente e tenta de novo no próximo ciclo */
+                while(!mqtt_agent_is_connected()) vTaskDelay(pdMS_TO_TICKS(500));
+            }
+        }
+    }
+}
+
+// ---- TASK: bootstrap (inicializa, autoteste, aquecimento e cria as demais) ----
+static void task_bootstrap(void *arg) {
+    (void)arg;
+    stdio_init_all();
+
+    printf("\n🏥 MONITORAMENTO DE OZÔNIO EM CLÍNICAS DE OZONIOTERAPIA\n");
+    printf("=======================================================\n");
+    printf("Sistema IoT de Baixo Custo | Versão: 1.0\n");
+    printf("GPIO TX: 8 | GPIO RX: 9 | Sensor: ZE14-O3\n");
+    printf("Autores: J.W.M.Andrade, M.Gonçales, R.L.A.Melo, G.A.Santos\n\n");
+
+    printf("⏳ Inicializando sistema...\n");
+    vTaskDelay(pdMS_TO_TICKS(1000));
+
+    printf("🔧 Configurando UART...\n");
+    uart_init_custom();
+
+    printf("🔊 Configurando buzzer...\n");
+    pwm_init_buzzer(BUZZER_PIN);
+
+    printf("💡 Configurando LEDs...\n");
+    gpio_init(LED_ONBOARD); gpio_set_dir(LED_ONBOARD, GPIO_OUT);
+    gpio_init(LED_STATUS);  gpio_set_dir(LED_STATUS,  GPIO_OUT);
+
+    for (int i = 0; i < 5; i++) {
+        gpio_put(LED_ONBOARD,1); gpio_put(LED_STATUS,1); vTaskDelay(pdMS_TO_TICKS(100));
+        gpio_put(LED_ONBOARD,0); gpio_put(LED_STATUS,0); vTaskDelay(pdMS_TO_TICKS(100));
+    }
+    printf("💡 LEDs configurados e testados!\n");
+
+    printf("⚙️  Configurando motor de passo...\n");
+    inicializa_pinos();
+
+    printf("\n🧪 TESTE DE COMPONENTES:\n");
+    printf("🔊 Testando buzzer...");
+    gpio_put(LED_ONBOARD,1); play_tone(BUZZER_PIN, 1000, 500); gpio_put(LED_ONBOARD,0);
+    printf(" ✅ FUNCIONANDO\n");
+
+    printf("⚙️  Testando motor...");
+    gpio_put(LED_STATUS,1);
+    for (int i = 0; i < 10; i++) { gira_horario(); vTaskDelay(pdMS_TO_TICKS(10)); }
+    gpio_put(LED_STATUS,0);
+    printf(" ✅ FUNCIONANDO\n");
+
+    printf("\n⏰ Aguardando aquecimento do sensor (10 segundos)...\n");
+    for (int i = 10; i > 0; i--) { printf("⏱️  %d segundos...\r", i); vTaskDelay(pdMS_TO_TICKS(1000)); }
+    printf("\n\n✅ SISTEMA PRONTO PARA OPERAÇÃO!\n");
+    printf("=====================================\n\n");
+
+    // Cria tarefas permanentes
+    BaseType_t ok1 = xTaskCreate(task_sensor,  "Sensor",  STACK_SENSOR,  NULL, PRIO_SENSOR,  NULL);
+    BaseType_t ok2 = xTaskCreate(task_alarme,  "Alarme",  STACK_ALARME,  NULL, PRIO_ALARME,  NULL);
+    BaseType_t ok = xTaskCreate(task_mqtt_pub, "MQTTPub", 4096, NULL, tskIDLE_PRIORITY+2, NULL);
+    configASSERT(ok1 == pdPASS && ok2 == pdPASS);
+
+    vTaskDelete(NULL);
+}
+
+/* ---- API pública ---- */
+void o3_app_init(bool modo_teste, float ppm_simulado) {
+    g_modo_teste = modo_teste;
+    g_ppm_teste_simulado = ppm_simulado;
+
+    q_medidas = xQueueCreate(1, sizeof(medida_o3_t)); configASSERT(q_medidas);
+    mtx_uart  = xSemaphoreCreateMutex();               configASSERT(mtx_uart);
+    mtx_pwm   = xSemaphoreCreateMutex();               configASSERT(mtx_pwm);
+    eg_flags  = xEventGroupCreate();                   configASSERT(eg_flags);
+
+    BaseType_t ok = xTaskCreate(task_bootstrap, "BOOT", STACK_BOOT, NULL, PRIO_BOOT, NULL);
+    configASSERT(ok == pdPASS);
+}
+
+void o3_app_set_modo_teste(bool modo_teste, float ppm_simulado) {
+    g_modo_teste = modo_teste;
+    g_ppm_teste_simulado = ppm_simulado;
+}
+
+
+
+
+
+
+
+
+
+

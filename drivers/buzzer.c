@@ -10,7 +10,7 @@
 #include "pico/stdlib.h"
 #include "hardware/pwm.h"
 #include "hardware/clocks.h"
-#include "include/buzzer.h"
+#include "buzzer.h"
 
 // Configuração GPIO para sistema de alerta médico
 #define BUZZER_PIN 10                   // GPIO dedicado para alertas sonoros

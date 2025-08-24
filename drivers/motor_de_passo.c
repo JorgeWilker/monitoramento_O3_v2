@@ -7,7 +7,7 @@
 
 #include <stdio.h>
 #include "pico/stdlib.h"
-#include "include/motor_de_passo.h"
+#include "motor_de_passo.h"
 
 // Mapeamento GPIO para controle de motor de passo 28BYJ-48
 // Pinos realocados para evitar conflitos com UART do sensor
