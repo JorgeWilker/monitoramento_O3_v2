@@ -1,209 +1,129 @@
-
+// NetTCPTransport.c (RP2040 + lwIP) — BLOQUEANTE com timeout de 2s
 #include "NetTCPTransport.h"
-
 #include <errno.h>
+#include <string.h>
 #include <pico/stdlib.h>
-#include <stdlib.h>
+#include "FreeRTOS.h"
+#include "semphr.h"
+#include <lwip/sockets.h>
+#include <lwip/dns.h>
+#include <lwip/ip4_addr.h>
 
-#define DEBUG_LINE 25
+#define TCP_RECV_TIMEOUT_MS 2000
+#define TCP_SEND_TIMEOUT_MS 2000
+#ifndef TCP_TRANSPORT_WAIT
+#define TCP_TRANSPORT_WAIT  pdMS_TO_TICKS(5000)
+#endif
 
-/**
- * Only used in this file
- */
-/***
- * Connect to socket previously stored ip address and port number
- * @return true if socket openned
- */
-static bool _transConnect();
+static int _xSock = -1;
+static uint16_t _xPort = 80;
+static ip_addr_t _xHost;
+static char _xHostName[80];
+static SemaphoreHandle_t _xHostDNSFound = NULL;
 
-/***
- * Call back function for the DNS lookup
- * @param name - server name
- * @param ipaddr - resulting IP address
- * @param callback_arg - poiter to TCPTransport object
- */
-static void _dnsCB(const char *name, const ip_addr_t *ipaddr, void *callback_arg);
-
-/***
- * Called when DNS is returned
- * @param name - server name
- * @param ipaddr - ip address of server
- * @param callback_arg - this TCPtransport object
- */
-static void _dnsFound(const char *name, const ip_addr_t *ipaddr, void *callback_arg);
-
-// Socket number
-int _xSock = 0;
-
-// Port to connect to
-uint16_t _xPort = 80;
-
-// Remote server IP to connect to
-ip_addr_t _xHost;
-
-// Remote server name to connect to
-char _xHostName[80];
-
-// Semaphore used to wait on DNS responses
-SemaphoreHandle_t _xHostDNSFound;
-
-static bool _transConnect() {
-    struct sockaddr_in serv_addr;
-
-    _xSock = socket(AF_INET, SOCK_STREAM, 0);
-    if (_xSock < 0) {
-        LogError(("ERROR opening socket\n"));
-        return false;
-    }
-
-    memset(&serv_addr, 0, sizeof(serv_addr));
-    serv_addr.sin_family = AF_INET;
-    serv_addr.sin_port = htons(_xPort);
-    memcpy(&serv_addr.sin_addr.s_addr, &_xHost, sizeof(_xHost));
-
-    int res = connect(_xSock, (struct sockaddr *)&serv_addr, sizeof(serv_addr));
-    if (res < 0) {
-        char *s = ipaddr_ntoa(&_xHost);
-        LogError(("ERROR connecting %d to %s port %d\n", res, s, _xPort));
-        return false;
-    }
-
-    int nonblock = 1;
-    ioctlsocket(_xSock, FIONBIO, &nonblock);
-
-    LogInfo(("Connect success\n"));
+static bool set_socket_timeouts(int fd, int recv_ms, int send_ms){
+    struct timeval tv;
+    tv.tv_sec=recv_ms/1000; tv.tv_usec=(recv_ms%1000)*1000;
+    lwip_setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+    tv.tv_sec=send_ms/1000; tv.tv_usec=(send_ms%1000)*1000;
+    lwip_setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
+#ifdef SO_KEEPALIVE
+    int yes=1; lwip_setsockopt(fd, SOL_SOCKET, SO_KEEPALIVE, &yes, sizeof(yes));
+#endif
     return true;
 }
 
-static void _dnsCB(const char *name, const ip_addr_t *ipaddr, void *callback_arg) {
-    _dnsFound(name, ipaddr, callback_arg);
-}
-
-static void _dnsFound(const char *name, const ip_addr_t *ipaddr, void *callback_arg) {
-    memcpy(&_xHost, ipaddr, sizeof(_xHost));
-
-    LogInfo(("DNS Found %s copied to xHost %s\n", ipaddr_ntoa(ipaddr), ipaddr_ntoa(&_xHost)));
-    xSemaphoreGiveFromISR(_xHostDNSFound, NULL);
-}
-
-/// All public mehtods
-
-void tcp_setup() {
-    _xHostDNSFound = xSemaphoreCreateBinary();
-}
-
-void tcp_destruct() {
-    _xHostDNSFound = NULL;
-    _xSock = 0;
-}
-
-/***
- * Connect to remote TCP Socket
- * @param host - Host address
- * @param port - Port number
- * @return true on success
- */
-bool tcp_transConnect(const char *host, uint16_t port) {
-    err_t res = dns_gethostbyname(host, &_xHost, _dnsCB, NULL);
-
-    strcpy(_xHostName, host);
-    _xPort = port;
-
-    if (xSemaphoreTake(_xHostDNSFound, TCP_TRANSPORT_WAIT) != pdTRUE) {
-        LogError(("DNS Timeout on Connect: %s, %d", host, res));
-        // return false;
+static bool _transConnect(void){
+    struct sockaddr_in sa; memset(&sa,0,sizeof(sa));
+    _xSock = lwip_socket(AF_INET, SOCK_STREAM, 0);
+    if(_xSock<0){ LogError(("socket errno=%d", errno)); return false; }
+    sa.sin_family = AF_INET;
+    sa.sin_port   = htons(_xPort);
+    sa.sin_addr.s_addr = ip4_addr_get_u32(ip_2_ip4(&_xHost));
+    if(lwip_connect(_xSock, (struct sockaddr*)&sa, sizeof(sa))<0){
+        LogError(("connect %s:%u errno=%d", ipaddr_ntoa(&_xHost), (unsigned)_xPort, errno));
+        lwip_close(_xSock); _xSock=-1; return false;
     }
+    /* IMPORTANTE: NÃO usar FIONBIO; deixe BLOQUEANTE com timeout */
+    set_socket_timeouts(_xSock, TCP_RECV_TIMEOUT_MS, TCP_SEND_TIMEOUT_MS);
+    LogInfo(("TCP connected to %s:%u", ipaddr_ntoa(&_xHost), (unsigned)_xPort));
+    return true;
+}
 
+static void _dnsCB(const char *name, const ip_addr_t *ipaddr, void *arg){
+    (void)name; (void)arg;
+    if(ipaddr){ memcpy(&_xHost, ipaddr, sizeof(_xHost)); if(_xHostDNSFound) xSemaphoreGive(_xHostDNSFound); }
+}
+
+void tcp_setup(void){
+    if(!_xHostDNSFound){ _xHostDNSFound = xSemaphoreCreateBinary(); configASSERT(_xHostDNSFound); }
+}
+
+void tcp_destruct(void){
+    if(_xSock>=0){ lwip_close(_xSock); _xSock=-1; }
+    if(_xHostDNSFound){ vSemaphoreDelete(_xHostDNSFound); _xHostDNSFound=NULL; }
+}
+
+bool tcp_transConnect(const char *host, uint16_t port){
+    if(!host||!*host) return false;
+    strncpy(_xHostName, host, sizeof(_xHostName)-1); _xHostName[sizeof(_xHostName)-1]='\0';
+    _xPort = port;
+    while(xSemaphoreTake(_xHostDNSFound, 0)==pdTRUE){} /* drenar semáforo */
+    err_t r = dns_gethostbyname(_xHostName, &_xHost, _dnsCB, NULL);
+    if(r==ERR_INPROGRESS){
+        if(xSemaphoreTake(_xHostDNSFound, TCP_TRANSPORT_WAIT)!=pdTRUE){
+            LogError(("DNS timeout %s", _xHostName)); return false;
+        }
+    }else if(r!=ERR_OK){
+        LogError(("DNS err=%d %s", (int)r, _xHostName)); return false;
+    }
     return _transConnect();
 }
 
-int tcp_status() {
-    int error = 0;
-    socklen_t len = sizeof(error);
-    int retval = getsockopt(_xSock, SOL_SOCKET, SO_ERROR, &error, &len);
-    return error;
+int tcp_status(void){
+    if(_xSock<0) return -1;
+    int err=0; socklen_t len=sizeof(err);
+    lwip_getsockopt(_xSock, SOL_SOCKET, SO_ERROR, &err, &len);
+    return err;
 }
 
-bool tcp_transClose() {
-    closesocket(_xSock);
+bool tcp_transClose(void){
+    if(_xSock>=0){ lwip_close(_xSock); _xSock=-1; }
     return true;
 }
 
-int32_t tcp_transSend(NetworkContext_t *pNetworkContext, const void *pBuffer, size_t bytesToSend) {
-    uint32_t dataOut;
-    // tcp_debugPrintBuffer("TCPTransport::transSend", pBuffer, bytesToSend);
-    dataOut = write(_xSock, (uint8_t *)pBuffer, bytesToSend);
-    if (dataOut != bytesToSend) {
-        LogError(("Send failed %d\n", dataOut));
-    }
-    return dataOut;
+/* >0=bytes; 0=timeout benigno; -1=erro/fechamento */
+int32_t tcp_transRead(NetworkContext_t *ctx, void *buf, size_t len){
+    (void)ctx; if(_xSock<0||!buf||!len) return -1;
+    ssize_t r = lwip_recv(_xSock, buf, len, 0);
+    if(r>0) return (int32_t)r;
+    if(r==0) return -1; /* peer fechou */
+    int e=errno;
+    if(e==0 || e==EWOULDBLOCK || e==EAGAIN
+#ifdef ETIMEDOUT
+      || e==ETIMEDOUT
+#endif
+#ifdef EINTR
+      || e==EINTR
+#endif
+    ) return 0;
+    LogError(("recv errno=%d", e)); return -1;
 }
 
-int32_t tcp_transRead(NetworkContext_t *pNetworkContext, void *pBuffer, size_t bytesToRecv) {
-    int32_t dataIn = 0;
-    dataIn = read(_xSock, (uint8_t *)pBuffer, bytesToRecv);
-    if (dataIn < 0) {
-        if (errno == 0) {
-            dataIn = 0;
-        }
-    }
-    // printf("Read(%d)=%d\n", bytesToRecv, dataIn);
-    // printf("transRead(%d)=%d\n", bytesToRecv, dataIn);
-    return dataIn;
+int32_t tcp_transSend(NetworkContext_t *ctx, const void *buf, size_t len){
+    (void)ctx; if(_xSock<0||!buf||!len) return -1;
+    ssize_t w = lwip_send(_xSock, buf, len, 0);
+    if(w>0) return (int32_t)w;
+    int e=errno;
+    if(e==0 || e==EWOULDBLOCK || e==EAGAIN
+#ifdef ETIMEDOUT
+      || e==ETIMEDOUT
+#endif
+#ifdef EINTR
+      || e==EINTR
+#endif
+    ) return 0;
+    LogError(("send errno=%d", e)); return -1;
 }
 
-uint32_t tcp_getCurrentTime() {
-    return to_ms_since_boot(get_absolute_time());
-}
-
-// this was directly translated from C++, will have to check its significance
-static int32_t tcp_staticSend(NetworkContext_t *pNetworkContext, const void *pBuffer, size_t bytesToSend) {
-    return tcp_transSend(pNetworkContext, pBuffer, bytesToSend);
-}
-
-static int32_t tcp_staticRead(NetworkContext_t *pNetworkContext, void *pBuffer, size_t bytesToRecv) {
-    return tcp_transRead(pNetworkContext, pBuffer, bytesToRecv);
-}
-
-void tcp_debugPrintBuffer(const char *title, const void *pBuffer, size_t bytes) {
-    size_t count = 0;
-    size_t lineEnd = 0;
-    const uint8_t *pBuf = (uint8_t *)pBuffer;
-
-    printf("DEBUG: %s of size %d\n", title, bytes);
-
-    while (count < bytes) {
-        lineEnd = count + DEBUG_LINE;
-        if (lineEnd > bytes) {
-            lineEnd = bytes;
-        }
-
-        // Print HEX DUMP
-        for (size_t i = count; i < lineEnd; i++) {
-            if (pBuf[i] <= 0x0F) {
-                printf("0%X ", pBuf[i]);
-            } else {
-                printf("%X ", pBuf[i]);
-            }
-        }
-
-        // Pad for short lines
-        size_t pad = (DEBUG_LINE - (lineEnd - count)) * 3;
-        for (size_t i = 0; i < pad; i++) {
-            printf(" ");
-        }
-
-        // Print Plain Text
-        for (size_t i = count; i < lineEnd; i++) {
-            if ((pBuf[i] >= 0x20) && (pBuf[i] <= 0x7e)) {
-                printf("%c", pBuf[i]);
-            } else {
-                printf(".");
-            }
-        }
-
-        printf("\n");
-
-        count = lineEnd;
-    }
-}
+uint32_t tcp_getCurrentTime(void){ return to_ms_since_boot(get_absolute_time()); }

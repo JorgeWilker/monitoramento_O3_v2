@@ -993,6 +993,8 @@ static void task_mqtt_pub(void *arg){
 
     for(;;){
         medida_o3_t m;
+
+        mqtt_agent_publish("teste/", (const uint8_t*)"1", 1, MQTTQoS0, 2000);
         if(xQueueReceive(q, &m, pdMS_TO_TICKS(1500)) != pdTRUE) continue;
 
         unsigned long ts = to_ms_since_boot(get_absolute_time());
@@ -1000,7 +1002,7 @@ static void task_mqtt_pub(void *arg){
                          "{\"ppm\":%.3f,\"via\":\"%s\",\"ts_ms\":%lu}",
                          (double)m.ppm, m.via_ativo ? "ativo" : "passivo", ts);
         if(n > 0 && n < (int)sizeof(payload)){
-            if(!mqtt_agent_publish(TOPIC_PPM, (const uint8_t*)payload, (size_t)n, MQTTQoS1, 2000)){
+            if(!mqtt_agent_publish(TOPIC_PPM, (const uint8_t*)payload, (size_t)n, MQTTQoS1, 5000)){
                 /* Se falhar, aguarda reconexão do agente e tenta de novo no próximo ciclo */
                 while(!mqtt_agent_is_connected()) vTaskDelay(pdMS_TO_TICKS(500));
             }
