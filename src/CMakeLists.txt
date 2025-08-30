@@ -1,10 +1,9 @@
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
 add_executable(${NAME} 
-        WiFiHelper.c
-        NetTCPTransport.c
-        MyMQTTAgent.c
-        MQTTAgentObserver.c
-        MQTTTopicHelper.c
+        wifi/WiFiHelper.c
+        tcpTransport/TCPTransport.c
+        mqtt/MyMQTTAgent.c
+        mqtt/MQTTTopicHelper.cpp
         main.c
         sistema_medica_O3.c
         )
@@ -44,5 +43,11 @@ pico_enable_stdio_uart(${NAME} 0)
 # create map/bin/hex file etc.
 pico_add_extra_outputs(${NAME})
 
-target_include_directories(${NAME} PRIVATE ${CMAKE_CURRENT_LIST_DIR} )
+target_include_directories(${NAME} PRIVATE 
+        ${CMAKE_CURRENT_LIST_DIR}
+        ${CMAKE_CURRENT_LIST_DIR}/wifi
+        ${CMAKE_CURRENT_LIST_DIR}/mqtt
+        ${CMAKE_CURRENT_LIST_DIR}/wrapper
+        ${CMAKE_CURRENT_LIST_DIR}/tcpTransport
+)
 

@@ -985,29 +985,28 @@ static void task_alarme(void *arg) {
 
 
 static void task_mqtt_pub(void *arg){
-    (void)arg;
+
     QueueHandle_t q = o3_app_queue();
     char payload[160];
 
-    while(!mqtt_agent_is_connected()) vTaskDelay(pdMS_TO_TICKS(500));
-
     for(;;){
         medida_o3_t m;
-
-        mqtt_agent_publish("teste/", (const uint8_t*)"1", 1, MQTTQoS0, 2000);
         if(xQueueReceive(q, &m, pdMS_TO_TICKS(1500)) != pdTRUE) continue;
 
         unsigned long ts = to_ms_since_boot(get_absolute_time());
         int n = snprintf(payload, sizeof(payload),
                          "{\"ppm\":%.3f,\"via\":\"%s\",\"ts_ms\":%lu}",
                          (double)m.ppm, m.via_ativo ? "ativo" : "passivo", ts);
-        if(n > 0 && n < (int)sizeof(payload)){
-            if(!mqtt_agent_publish(TOPIC_PPM, (const uint8_t*)payload, (size_t)n, MQTTQoS1, 5000)){
-                /* Se falhar, aguarda reconexão do agente e tenta de novo no próximo ciclo */
-                while(!mqtt_agent_is_connected()) vTaskDelay(pdMS_TO_TICKS(500));
-            }
+     
+        if (MyMQTTAgent_Publish(TOPIC_PPM, payload, strlen(payload), MQTTQoS0)) {
+            printf("[MQTT] PUBLISH OK: %s => %s\n", TOPIC_PPM, payload);
+        } else {
+            printf("[MQTT] PUBLISH FAILED\n");
         }
+
+        
     }
+
 }
 
 // ---- TASK: bootstrap (inicializa, autoteste, aquecimento e cria as demais) ----

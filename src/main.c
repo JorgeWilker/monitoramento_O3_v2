@@ -1,22 +1,19 @@
+// main.c – demo MQTT com coreMQTT-Agent no RP2040 (FreeRTOS + Pico W)
 
-#include <FreeRTOS.h>
-#include <lwip/dns.h>
-#include <lwip/ip4_addr.h>
-#include <lwip/sockets.h>
-#undef poll
-#include <pico/cyw43_arch.h>
-#include <pico/stdlib.h>
 #include <stdio.h>
-#include <task.h>
+#include <string.h>
+
+#include "pico/stdlib.h"     // stdio_init_all, sleep_ms
+#include "FreeRTOS.h"
+#include "task.h"
 
 #include "WiFiHelper.h"
-// #include "TestTransport.h"
-#include "MQTTAgentObserver.h"
 #include "MyMQTTAgent.h"
+#include "TCPTransport.h"
 
 #include "monitoramento_O3.h"
 
-// Check these definitions where added from the makefile
+// -------- Defaults caso não venham do build --------
 #ifndef WIFI_SSID
 #error "WIFI_SSID not defined"
 #endif
@@ -39,142 +36,94 @@
 #error "MQTT_PORT not defined"
 #endif
 
-// LED PAD defintions
-#define PULSE_LED 0
-
-#define TASK_PRIORITY (tskIDLE_PRIORITY + 1UL)
 
 
 
-void main_task(void *pvParameters);
-void runTimeStats();
+static void app_task(void *pv)
+{
+    (void) pv;
 
+    // Se quiser logs USB/UART:
+    stdio_init_all();
+    vTaskDelay(pdMS_TO_TICKS(1500));
+    printf("\n[APP] start\n");
 
-int main() {
-    stdio_init_all();  // Initialize
+    // 1) Wi-Fi: faça init/join **depois** do scheduler (estamos numa task)
+    printf("[WiFi] init...\n");
+    if (!wifi_init()) {
+        printf("[WiFi] init FAILED\n");
+        goto done;
+    }
+    printf("[WiFi] join SSID=\"%s\" ...\n", WIFI_SSID);
+    if (!wifi_join(WIFI_SSID, WIFI_PASSWORD, WIFI_RETRIES)) {
+        printf("[WiFi] join FAILED\n");
+        goto done;
+    }
+    printf("[WiFi] connected\n");
 
-    sleep_ms(2000);
-    printf("GO\n");
+    // 2) Inicializa o Agent (fila + task interna do Agent)
+    if (!MyMQTTAgent_Init()) {
+        printf("[MQTT] Agent init FAILED\n");
+        goto done;
+    }
+    printf("[MQTT] Agent init OK\n");
 
-    /* Configure the hardware ready to run the demo. */
-    const char *rtos_name;
-    rtos_name = "FreeRTOS";
-    printf("Starting %s on core 0:\n", rtos_name);
-    TaskHandle_t task;
+    // 3) Abre TCP para o broker
+    struct NetworkContext *nc = tcp_getNetworkContext();
+    TCPTransport *t = (TCPTransport *) nc->tcpTransport;
+    const int ioTimeoutMs = 5000;
 
-    xTaskCreate(main_task, "MainThread", 2048, NULL, TASK_PRIORITY, &task);
+    for (;;) {
+        printf("[MQTT] TCP connecting %s:%d ...\n", MQTT_HOST, (int)MQTT_PORT);
+        if (tcpTransport_connect(t, MQTT_HOST, MQTT_PORT, ioTimeoutMs)) {
+            printf("[MQTT] TCP connected\n");
+            break;
+        }
+        printf("[MQTT] TCP connect FAILED, retry in 2s\n");
+        vTaskDelay(pdMS_TO_TICKS(2000));
+    }
 
+    // 4) MQTT CONNECT via Agent
+    const uint16_t keepAliveSec = 60;
+    const uint32_t connectTimeoutMs = 5000;
+
+    if (!MyMQTTAgent_Connect(MQTT_CLIENT,
+                             true,                 // cleanSession
+                             keepAliveSec,
+                             MQTT_USER,
+                             MQTT_PASSWD,
+                             NULL,                 // sem Will
+                             connectTimeoutMs)) {
+        printf("[MQTT] CONNECT FAILED\n");
+        tcpTransport_close(t);
+        goto done;
+    }
+    printf("[MQTT] CONNECT OK\n");
+
+    // 5) Publica uma mensagem de teste
     o3_app_init(false, 0.0f);  // Initialize the O3 monitoring system
 
-    /* Start the tasks and timer running. */
+    for (;;) {
+    }
+
+done:
+    printf("[APP] end\n");
+    vTaskDelete(NULL);
+}
+
+
+
+int main(void)
+{
+    // NADA de Wi-Fi aqui fora — deixe para a task!
+    xTaskCreate(app_task, "app", 4096, NULL, tskIDLE_PRIORITY + 1, NULL);
+    
     vTaskStartScheduler();
 
+    // nunca deve chegar aqui
+    while (1) { }
     return 0;
 }
 
-void main_task(void *pvParameters) {
-    printf("Main task started\n");
-
-    if (wifi_init()) {
-        printf("Wifi Controller Initialised\n");
-    } else {
-        printf("Failed to initialise controller\n");
-        return;
-    }
-
-    printf("Connecting to WiFi... %s \n", WIFI_SSID);
-
-    if (wifi_join(WIFI_SSID, WIFI_PASSWORD, WIFI_RETRIES)) {
-        printf("Connect to Wifi\n");
-    } else {
-        printf("Failed to connect to Wifi \n");
-    }
-
-    // Print MAC Address
-    char macStr[20];
-    wifi_getMACAddressStr(macStr);
-    printf("MAC ADDRESS: %s\n", macStr);
-
-    // Print IP Address
-    char ipStr[20];
-    wifi_getIPAddressStr(ipStr);
-    printf("IP ADDRESS: %s\n", ipStr);
-
-    // Setup for MQTT Connection
-    char mqttTarget[] = MQTT_HOST;
-    int mqttPort = MQTT_PORT;
-    char mqttClient[] = MQTT_CLIENT;
-    char mqttUser[] = MQTT_USER;
-    char mqttPwd[] = MQTT_PASSWD;
-
-    mqtt_agent_credentials(mqttUser, mqttPwd, mqttClient);
-
-    printf("Connecting to: %s(%d)\n", mqttTarget, mqttPort);
-    printf("Client id: %.4s...\n", mqtt_agent_getId());
-    printf("User id: %.4s...\n", mqttUser);
-
-    mqtt_agent_connect(mqttTarget, mqttPort, true);
-    mqtt_agent_start(TASK_PRIORITY);
-
-    while (true) {
-
-        vTaskDelay(3000);
-
-        if (!wifi_isJoined()) {
-            printf("AP Link is down\n");
-
-            if (wifi_join(WIFI_SSID, WIFI_PASSWORD, WIFI_RETRIES)) {
-                printf("Connect to Wifi\n");
-            } else {
-                printf("Failed to connect to Wifi \n");
-            }
-        }
-    }
-}
 
 
-void runTimeStats() {
-    TaskStatus_t *pxTaskStatusArray;
-    volatile UBaseType_t uxArraySize, x;
-    unsigned long ulTotalRunTime;
-
-    /* Take a snapshot of the number of tasks in case it changes while this
-    function is executing. */
-    uxArraySize = uxTaskGetNumberOfTasks();
-    printf("Number of tasks %d\n", uxArraySize);
-
-    /* Allocate a TaskStatus_t structure for each task.  An array could be
-    allocated statically at compile time. */
-    pxTaskStatusArray = (TaskStatus_t *)pvPortMalloc(uxArraySize * sizeof(TaskStatus_t));
-
-    if (pxTaskStatusArray != NULL) {
-        /* Generate raw status information about each task. */
-        uxArraySize = uxTaskGetSystemState(pxTaskStatusArray,
-                                           uxArraySize,
-                                           &ulTotalRunTime);
-
-        /* For each populated position in the pxTaskStatusArray array,
-        format the raw data as human readable ASCII data. */
-        for (x = 0; x < uxArraySize; x++) {
-            printf("Task: %d \t cPri:%d \t bPri:%d \t hw:%d \t%s\n",
-                   pxTaskStatusArray[x].xTaskNumber,
-                   pxTaskStatusArray[x].uxCurrentPriority,
-                   pxTaskStatusArray[x].uxBasePriority,
-                   pxTaskStatusArray[x].usStackHighWaterMark,
-                   pxTaskStatusArray[x].pcTaskName);
-        }
-
-        /* The array is no longer needed, free the memory it consumes. */
-        vPortFree(pxTaskStatusArray);
-    } else {
-        printf("Failed to allocate space for stats\n");
-    }
-
-    HeapStats_t heapStats;
-    vPortGetHeapStats(&heapStats);
-    printf("HEAP avl: %d, blocks %d, alloc: %d, free: %d\n",
-           heapStats.xAvailableHeapSpaceInBytes,
-           heapStats.xNumberOfFreeBlocks,
-           heapStats.xNumberOfSuccessfulAllocations,
-           heapStats.xNumberOfSuccessfulFrees);
-}

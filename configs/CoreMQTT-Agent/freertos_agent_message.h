@@ -53,12 +53,12 @@ struct MQTTAgentMessageContext
     QueueHandle_t queue;
 };
 
-struct MQTTAgentCommandContext
-{
-	MQTTPublishInfo_t publishInfo;
-	char * topic;
-	void * payload;
-	MQTTAgentSubscribeArgs_t *subArgs;
+struct MQTTAgentCommandContext {
+    SemaphoreHandle_t sem;
+    MQTTStatus_t     rc;
+    void* free1 ;
+    void* free2 ;
+    void* free3 ;
 };
 
 /*-----------------------------------------------------------*/

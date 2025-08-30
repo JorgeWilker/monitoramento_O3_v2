@@ -36,11 +36,7 @@
 
 
 /* Setup NetworkContext*/
-struct NetworkContext
-{
-    void * tcpTransport;
-    void * mqttTask;
-};
+
 
 /**
  * @brief Determines the maximum number of MQTT PUBLISH messages, pending
