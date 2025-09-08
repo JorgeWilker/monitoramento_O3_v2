@@ -1,0 +1,377 @@
+---
+description: Geração Alternativa de Arquivos .uf2
+alwaysApply: false
+---
+# 🔧 Regra para Geração Alternativa de Arquivos .uf2
+
+## 🎯 Objetivo
+Esta regra estabelece um método alternativo para gerar arquivos .uf2 quando a compilação padrão com picotool falha, utilizando apenas o SDK local da Raspberry Pi Pico e um script Python personalizado.
+
+## 🚨 Quando Aplicar Esta Regra
+Use esta regra quando:
+- O picotool falha durante a compilação com erros de compilador MinGW
+- Há conflitos entre diferentes versões de compiladores C++
+- A opção `pico_add_extra_outputs()` não consegue gerar o arquivo .uf2
+- Mensagens de erro como "bits/messages_members.h: No such file or directory"
+- Problemas com compilação automática do picotool no Windows
+
+## 📋 Procedimento de Implementação
+
+### 1. Modificação do CMakeLists.txt
+Adicione as seguintes configurações ao CMakeLists.txt para desabilitar o picotool:
+
+```cmake
+# -----
+# Configuração para evitar problemas com picotool
+# -----
+# Desabilita a busca automática do picotool para evitar conflitos de compilação
+set(PICOTOOL_FETCH_FROM_GIT OFF CACHE BOOL "Disable picotool auto-fetch")
+set(PICO_NO_PICOTOOL ON CACHE BOOL "Disable picotool dependency")
+
+# -----
+# Geração de arquivos .uf2 usando método alternativo
+# -----
+# NOTA: pico_add_extra_outputs() desabilitado devido a problemas com picotool
+# O arquivo .uf2 será gerado usando script Python personalizado
+# pico_add_extra_outputs(${PROJECT_NAME})
+```
+
+### 2. Script Python para Conversão bin→uf2
+Crie o arquivo `bin_to_uf2.py` na pasta build com o seguinte conteúdo:
+
+```python
+#!/usr/bin/env python3
+"""
+Script para converter arquivo .bin para .uf2
+Compatível com Raspberry Pi Pico (RP2040)
+"""
+
+import sys
+import struct
+
+# Constantes UF2
+UF2_MAGIC_START0 = 0x0A324655  # "UF2\n"
+UF2_MAGIC_START1 = 0x9E5D5157  # Segundo magic number
+UF2_MAGIC_END = 0x0AB16F30     # Magic number final
+
+# Constantes para Raspberry Pi Pico
+FLASH_BASE = 0x10000000  # Endereço base da flash no RP2040
+PAGE_SIZE = 256          # Tamanho da página UF2
+FAMILY_ID = 0xe48bff56   # Family ID para RP2040
+
+def create_uf2_block(data, address, is_last=False):
+    """Cria um bloco UF2 de 512 bytes"""
+    block = bytearray(512)
+    
+    # Cabeçalho UF2
+    struct.pack_into('<I', block, 0, UF2_MAGIC_START0)
+    struct.pack_into('<I', block, 4, UF2_MAGIC_START1)
+    struct.pack_into('<I', block, 8, 0x00002000)  # Flags (family ID present)
+    struct.pack_into('<I', block, 12, address)    # Endereço de destino
+    struct.pack_into('<I', block, 16, PAGE_SIZE)  # Tamanho dos dados
+    struct.pack_into('<I', block, 20, 0)          # Número do bloco (será preenchido)
+    struct.pack_into('<I', block, 24, 0)          # Total de blocos (será preenchido)
+    struct.pack_into('<I', block, 28, FAMILY_ID)  # Family ID
+    
+    # Dados (offset 32, até 256 bytes)
+    data_len = min(len(data), PAGE_SIZE)
+    block[32:32 + data_len] = data[:data_len]
+    
+    # Magic final
+    struct.pack_into('<I', block, 508, UF2_MAGIC_END)
+    
+    return block, data_len
+
+def bin_to_uf2(bin_file, uf2_file):
+    """Converte arquivo .bin para .uf2"""
+    try:
+        with open(bin_file, 'rb') as f:
+            bin_data = f.read()
+        
+        total_blocks = (len(bin_data) + PAGE_SIZE - 1) // PAGE_SIZE
+        blocks = []
+        
+        for i in range(total_blocks):
+            start = i * PAGE_SIZE
+            end = min(start + PAGE_SIZE, len(bin_data))
+            chunk = bin_data[start:end]
+            
+            address = FLASH_BASE + start
+            block, _ = create_uf2_block(chunk, address, i == total_blocks - 1)
+            
+            # Atualizar contadores de bloco
+            struct.pack_into('<I', block, 20, i)          # Número do bloco atual
+            struct.pack_into('<I', block, 24, total_blocks)  # Total de blocos
+            
+            blocks.append(block)
+        
+        with open(uf2_file, 'wb') as f:
+            for block in blocks:
+                f.write(block)
+        
+        print(f"✅ Conversão concluída: {bin_file} -> {uf2_file}")
+        print(f"📊 {len(bin_data)} bytes convertidos em {total_blocks} blocos UF2")
+        return True
+        
+    except Exception as e:
+        print(f"❌ Erro na conversão: {e}")
+        return False
+
+if __name__ == "__main__":
+    if len(sys.argv) != 3:
+        print("Uso: python bin_to_uf2.py <arquivo.bin> <arquivo.uf2>")
+        sys.exit(1)
+    
+    bin_file = sys.argv[1]
+    uf2_file = sys.argv[2]
+    
+    success = bin_to_uf2(bin_file, uf2_file)
+    sys.exit(0 if success else 1)
+```
+
+### 3. Comandos de Compilação
+Execute a seguinte sequência de comandos:
+
+```powershell
+# 1. Limpar pasta build
+cd build
+Remove-Item -Path "*" -Recurse -Force
+
+# 2. Configurar CMake com ninja (desabilitando picotool)
+cmake .. -G "Ninja" -DCMAKE_BUILD_TYPE=Release -DPICOTOOL_FETCH_FROM_GIT=OFF -DPICO_NO_PICOTOOL=ON
+
+# 3. Compilar com ninja
+ninja
+
+# 4. Criar script de conversão (se não existir)
+# Copie o script bin_to_uf2.py para a pasta build
+
+# 5. Converter .bin para .uf2
+python bin_to_uf2.py nome_do_projeto.bin nome_do_projeto.uf2
+```
+
+## 📁 Arquivos Gerados
+Após a compilação bem-sucedida, você terá:
+- `projeto.elf` - Arquivo executável
+- `projeto.bin` - Arquivo binário
+- `projeto.hex` - Arquivo hexadecimal
+- `projeto.uf2` - Arquivo UF2 para gravação na Pico
+
+## 🔍 Verificação de Sucesso
+Para confirmar que tudo funcionou:
+1. Verifique se todos os arquivos foram gerados
+2. O arquivo .uf2 deve ter tamanho maior que o .bin (devido ao formato UF2)
+3. Teste a gravação na Raspberry Pi Pico
+
+## ⚠️ Observações Importantes
+1. **Python necessário**: Certifique-se de que Python 3.x está instalado e disponível no PATH
+2. **Compatibilidade**: Este método funciona especificamente para RP2040 (Raspberry Pi Pico)
+3. **SDK local**: Use sempre o SDK local configurado corretamente
+4. **Warnings permitidos**: Pequenos warnings de compilação (como redefinição de macros) são aceitáveis
+
+## 🔄 Retorno ao Método Padrão
+Quando o picotool for corrigido ou uma versão compatível estiver disponível:
+1. Remova as linhas de desabilitação do picotool do CMakeLists.txt
+2. Descomente `pico_add_extra_outputs(${PROJECT_NAME})`
+3. Recompile normalmente
+
+## 📝 Exemplo Prático
+```powershell
+# Exemplo completo para projeto chamado "meu_projeto"
+cd meu_projeto/build
+cmake .. -G "Ninja" -DCMAKE_BUILD_TYPE=Release -DPICOTOOL_FETCH_FROM_GIT=OFF -DPICO_NO_PICOTOOL=ON
+ninja
+python bin_to_uf2.py meu_projeto.bin meu_projeto.uf2
+```
+
+## 🎯 Resultado Esperado
+- ✅ Compilação bem-sucedida sem erros de picotool
+- ✅ Arquivo .uf2 funcional gerado
+- ✅ Compatibilidade total com Raspberry Pi Pico
+- ✅ Processo reproduzível e confiável# 🔧 Regra para Geração Alternativa de Arquivos .uf2
+
+## 🎯 Objetivo
+Esta regra estabelece um método alternativo para gerar arquivos .uf2 quando a compilação padrão com picotool falha, utilizando apenas o SDK local da Raspberry Pi Pico e um script Python personalizado.
+
+## 🚨 Quando Aplicar Esta Regra
+Use esta regra quando:
+- O picotool falha durante a compilação com erros de compilador MinGW
+- Há conflitos entre diferentes versões de compiladores C++
+- A opção `pico_add_extra_outputs()` não consegue gerar o arquivo .uf2
+- Mensagens de erro como "bits/messages_members.h: No such file or directory"
+- Problemas com compilação automática do picotool no Windows
+
+## 📋 Procedimento de Implementação
+
+### 1. Modificação do CMakeLists.txt
+Adicione as seguintes configurações ao CMakeLists.txt para desabilitar o picotool:
+
+```cmake
+# -----
+# Configuração para evitar problemas com picotool
+# -----
+# Desabilita a busca automática do picotool para evitar conflitos de compilação
+set(PICOTOOL_FETCH_FROM_GIT OFF CACHE BOOL "Disable picotool auto-fetch")
+set(PICO_NO_PICOTOOL ON CACHE BOOL "Disable picotool dependency")
+
+# -----
+# Geração de arquivos .uf2 usando método alternativo
+# -----
+# NOTA: pico_add_extra_outputs() desabilitado devido a problemas com picotool
+# O arquivo .uf2 será gerado usando script Python personalizado
+# pico_add_extra_outputs(${PROJECT_NAME})
+```
+
+### 2. Script Python para Conversão bin→uf2
+Crie o arquivo `bin_to_uf2.py` na pasta build com o seguinte conteúdo:
+
+```python
+#!/usr/bin/env python3
+"""
+Script para converter arquivo .bin para .uf2
+Compatível com Raspberry Pi Pico (RP2040)
+"""
+
+import sys
+import struct
+
+# Constantes UF2
+UF2_MAGIC_START0 = 0x0A324655  # "UF2\n"
+UF2_MAGIC_START1 = 0x9E5D5157  # Segundo magic number
+UF2_MAGIC_END = 0x0AB16F30     # Magic number final
+
+# Constantes para Raspberry Pi Pico
+FLASH_BASE = 0x10000000  # Endereço base da flash no RP2040
+PAGE_SIZE = 256          # Tamanho da página UF2
+FAMILY_ID = 0xe48bff56   # Family ID para RP2040
+
+def create_uf2_block(data, address, is_last=False):
+    """Cria um bloco UF2 de 512 bytes"""
+    block = bytearray(512)
+    
+    # Cabeçalho UF2
+    struct.pack_into('<I', block, 0, UF2_MAGIC_START0)
+    struct.pack_into('<I', block, 4, UF2_MAGIC_START1)
+    struct.pack_into('<I', block, 8, 0x00002000)  # Flags (family ID present)
+    struct.pack_into('<I', block, 12, address)    # Endereço de destino
+    struct.pack_into('<I', block, 16, PAGE_SIZE)  # Tamanho dos dados
+    struct.pack_into('<I', block, 20, 0)          # Número do bloco (será preenchido)
+    struct.pack_into('<I', block, 24, 0)          # Total de blocos (será preenchido)
+    struct.pack_into('<I', block, 28, FAMILY_ID)  # Family ID
+    
+    # Dados (offset 32, até 256 bytes)
+    data_len = min(len(data), PAGE_SIZE)
+    block[32:32 + data_len] = data[:data_len]
+    
+    # Magic final
+    struct.pack_into('<I', block, 508, UF2_MAGIC_END)
+    
+    return block, data_len
+
+def bin_to_uf2(bin_file, uf2_file):
+    """Converte arquivo .bin para .uf2"""
+    try:
+        with open(bin_file, 'rb') as f:
+            bin_data = f.read()
+        
+        total_blocks = (len(bin_data) + PAGE_SIZE - 1) // PAGE_SIZE
+        blocks = []
+        
+        for i in range(total_blocks):
+            start = i * PAGE_SIZE
+            end = min(start + PAGE_SIZE, len(bin_data))
+            chunk = bin_data[start:end]
+            
+            address = FLASH_BASE + start
+            block, _ = create_uf2_block(chunk, address, i == total_blocks - 1)
+            
+            # Atualizar contadores de bloco
+            struct.pack_into('<I', block, 20, i)          # Número do bloco atual
+            struct.pack_into('<I', block, 24, total_blocks)  # Total de blocos
+            
+            blocks.append(block)
+        
+        with open(uf2_file, 'wb') as f:
+            for block in blocks:
+                f.write(block)
+        
+        print(f"✅ Conversão concluída: {bin_file} -> {uf2_file}")
+        print(f"📊 {len(bin_data)} bytes convertidos em {total_blocks} blocos UF2")
+        return True
+        
+    except Exception as e:
+        print(f"❌ Erro na conversão: {e}")
+        return False
+
+if __name__ == "__main__":
+    if len(sys.argv) != 3:
+        print("Uso: python bin_to_uf2.py <arquivo.bin> <arquivo.uf2>")
+        sys.exit(1)
+    
+    bin_file = sys.argv[1]
+    uf2_file = sys.argv[2]
+    
+    success = bin_to_uf2(bin_file, uf2_file)
+    sys.exit(0 if success else 1)
+```
+
+### 3. Comandos de Compilação
+Execute a seguinte sequência de comandos:
+
+```powershell
+# 1. Limpar pasta build
+cd build
+Remove-Item -Path "*" -Recurse -Force
+
+# 2. Configurar CMake com ninja (desabilitando picotool)
+cmake .. -G "Ninja" -DCMAKE_BUILD_TYPE=Release -DPICOTOOL_FETCH_FROM_GIT=OFF -DPICO_NO_PICOTOOL=ON
+
+# 3. Compilar com ninja
+ninja
+
+# 4. Criar script de conversão (se não existir)
+# Copie o script bin_to_uf2.py para a pasta build
+
+# 5. Converter .bin para .uf2
+python bin_to_uf2.py nome_do_projeto.bin nome_do_projeto.uf2
+```
+
+## 📁 Arquivos Gerados
+Após a compilação bem-sucedida, você terá:
+- `projeto.elf` - Arquivo executável
+- `projeto.bin` - Arquivo binário
+- `projeto.hex` - Arquivo hexadecimal
+- `projeto.uf2` - Arquivo UF2 para gravação na Pico
+
+## 🔍 Verificação de Sucesso
+Para confirmar que tudo funcionou:
+1. Verifique se todos os arquivos foram gerados
+2. O arquivo .uf2 deve ter tamanho maior que o .bin (devido ao formato UF2)
+3. Teste a gravação na Raspberry Pi Pico
+
+## ⚠️ Observações Importantes
+1. **Python necessário**: Certifique-se de que Python 3.x está instalado e disponível no PATH
+2. **Compatibilidade**: Este método funciona especificamente para RP2040 (Raspberry Pi Pico)
+3. **SDK local**: Use sempre o SDK local configurado corretamente
+4. **Warnings permitidos**: Pequenos warnings de compilação (como redefinição de macros) são aceitáveis
+
+## 🔄 Retorno ao Método Padrão
+Quando o picotool for corrigido ou uma versão compatível estiver disponível:
+1. Remova as linhas de desabilitação do picotool do CMakeLists.txt
+2. Descomente `pico_add_extra_outputs(${PROJECT_NAME})`
+3. Recompile normalmente
+
+## 📝 Exemplo Prático
+```powershell
+# Exemplo completo para projeto chamado "meu_projeto"
+cd meu_projeto/build
+cmake .. -G "Ninja" -DCMAKE_BUILD_TYPE=Release -DPICOTOOL_FETCH_FROM_GIT=OFF -DPICO_NO_PICOTOOL=ON
+ninja
+python bin_to_uf2.py meu_projeto.bin meu_projeto.uf2
+```
+
+## 🎯 Resultado Esperado
+- ✅ Compilação bem-sucedida sem erros de picotool
+- ✅ Arquivo .uf2 funcional gerado
+- ✅ Compatibilidade total com Raspberry Pi Pico
+- ✅ Processo reproduzível e confiável

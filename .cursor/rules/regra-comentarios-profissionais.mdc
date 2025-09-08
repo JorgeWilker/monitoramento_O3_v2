@@ -1,0 +1,105 @@
+---
+description: Regra para Comentários Profissionais
+globs: 
+alwaysApply: false
+---
+# 💬 Regra para Comentários Profissionais
+
+## Objetivo
+Esta regra estabelece padrões para comentários profissionais e técnicos em projetos de sistemas embarcados, garantindo que o código apresente um nível técnico adequado e seja facilmente compreensível por outros desenvolvedores, sem rastros de assistência externa.
+
+## Diretrizes Gerais
+- Todos os comentários devem ser redigidos em português do Brasil
+- Utilize linguagem técnica clara e objetiva
+- Evite menções a ajuda externa, tutoriais ou assistentes
+- Mantenha tom profissional e educativo
+- Foque na explicação da lógica de negócio e implementação
+- **SEMPRE use comentários simples de linha única com // - sem exceções**
+
+## Padrão Único de Comentários
+
+### 🔧 Estilo Obrigatório para TODOS os Comentários
+```c
+// Sistema de captura e reprodução de áudio via PWM
+// Implementa funcionalidades de gravação via ADC e reprodução via PWM
+// Autor: Jorge Wilker Mamede de Andrade - 2025
+
+// Configurações do sistema de áudio digital
+#define SAMPLE_RATE 22050          // Taxa de amostragem otimizada para qualidade
+#define PWM_COUNT_MAX 1023         // Resolução de 10 bits para melhor dinâmica
+
+// Estados operacionais do sistema de áudio
+typedef enum {
+    AUDIO_IDLE,      // Sistema em repouso, PWM em alta impedância
+    AUDIO_RECORDING, // Captura ativa via ADC
+    AUDIO_PLAYING    // Reprodução ativa via PWM
+} audio_state_t;
+
+// Estrutura de dados do sistema de áudio
+typedef struct {
+    uint8_t* buffer;        // Buffer principal de dados de áudio
+    uint32_t size;          // Tamanho total do buffer alocado
+    audio_state_t state;    // Estado operacional atual do sistema
+} audio_data_t;
+
+// Inicializa o sistema de áudio PWM
+void audio_init(void);
+
+// Inicia processo de gravação de áudio
+bool audio_start_recording(void);
+
+// Define cor do LED RGB
+void led_rgb_set_color(rgb_color_t color);
+```
+
+### 📋 Comentários de Seção
+```c
+// Processamento de sinal digital para redução de ruído
+// Aplica filtros passa-alta e compressão dinâmica para
+// melhorar a qualidade do áudio capturado
+```
+
+### 🔄 Comentários Inline
+```c
+uint16_t sample_10bit = (uint16_t)sample << 2;  // Expansão de 8 para 10 bits
+pwm_slice = pwm_gpio_to_slice_num(PWM_GPIO_BUZZER);  // Obter slice PWM do GPIO
+```
+
+## Terminologia Técnica Recomendada
+
+### ✅ Use (Linguagem Profissional)
+- "Implementação otimizada"
+- "Configuração de parâmetros"
+- "Processamento de sinal"
+- "Controle de estado do sistema"
+- "Gestão de recursos de hardware"
+- "Algoritmo de filtragem"
+- "Otimização de performance"
+
+### ❌ Evite (Linguagem Informal)
+- "Truque para melhorar"
+- "Gambiarra que funciona"
+- "Baseado em tutorial X"
+- "Sugestão do assistente"
+- "Copiado de exemplo"
+- "Não sei por que funciona"
+- "Temporário até arrumar"
+
+## Observações de Implementação
+- Mantenha comentários atualizados com mudanças no código
+- Use comentários para explicar "por que" e não apenas "o que"
+- Documente decisões de design e trade-offs técnicos
+- Inclua informações sobre limitações e considerações de performance
+- Referencie datasheets ou especificações técnicas quando relevante
+- Seja conciso e objetivo - uma linha por comentário
+- **NUNCA use /** */ ou /* */ - apenas // sempre**
+
+## Revisão e Manutenção
+- Revise comentários durante refatoração de código
+- Remova comentários obsoletos ou incorretos
+- Mantenha consistência de estilo em todo o projeto
+- Verifique se a documentação reflete o comportamento atual do código
+
+
+
+

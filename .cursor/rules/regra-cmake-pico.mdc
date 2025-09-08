@@ -1,0 +1,158 @@
+---
+description: Regra para Configuração de CMakeLists.txt em Projetos Raspberry Pi Pico
+globs: 
+alwaysApply: false
+---
+# 📋 Regra para Configuração de CMakeLists.txt em Projetos Raspberry Pi Pico
+
+## 🎯 Objetivo
+Esta regra estabelece um padrão para a criação e organização de arquivos CMakeLists.txt em projetos para Raspberry Pi Pico, garantindo uma estrutura consistente e funcional.
+
+## 📦 Estrutura Básica
+O arquivo CMakeLists.txt deve seguir esta estrutura:
+
+```cmake
+cmake_minimum_required(VERSION 3.13)
+
+# -----------------------------------------------------------------------------
+# Configuração do SDK da Raspberry Pi Pico
+# -----------------------------------------------------------------------------
+# Caminho da SDK da Raspberry Pi Pico (ajuste conforme necessário)
+# Use variável de ambiente PICO_SDK_PATH ou defina o caminho abaixo
+if(DEFINED ENV{PICO_SDK_PATH})
+    set(PICO_SDK_PATH $ENV{PICO_SDK_PATH})
+else()
+set(PICO_SDK_PATH "C:/Users/Jorge Wilker Tech/.pico-sdk/sdk/2.1.1" CACHE PATH "Path to the Raspberry Pi Pico SDK")
+endif()
+
+# Configuração do padrão de compilação
+set(CMAKE_C_STANDARD 11)
+set(CMAKE_CXX_STANDARD 17)
+
+# -----------------------------------------------------------------------------
+# Configuração da placa 
+# -----------------------------------------------------------------------------
+# Por padrão, use a Pico padrão para evitar problemas de compilação em Windows
+# Para compilar com Wireless (Pico W), descomente a linha abaixo e comente a linha anterior
+set(PICO_BOARD pico)
+#set(PICO_BOARD pico_w)
+
+# Opções para configuração do projeto
+option(ENABLE_WIRELESS "Habilitar componentes wireless (pode causar erros em Windows)" OFF)
+
+# Importa o SDK da Pico
+include(pico_sdk_import.cmake)
+
+# Define o nome e os idiomas do projeto
+project(NOME_DO_PROJETO C CXX ASM)
+
+# Inicializa o SDK
+pico_sdk_init()
+
+# -----------------------------------------------------------------------------
+# [OPCIONAL] Bibliotecas do projeto
+# -----------------------------------------------------------------------------
+# Exemplo de como adicionar bibliotecas personalizadas
+# add_library(NOME_DA_BIBLIOTECA
+#     include/biblioteca.c
+# )
+# 
+# target_include_directories(NOME_DA_BIBLIOTECA PUBLIC
+#     ${CMAKE_CURRENT_LIST_DIR}/include
+# )
+# 
+# target_link_libraries(NOME_DA_BIBLIOTECA
+#     pico_stdlib
+#     hardware_xyz  # Substitua por hardware específico necessário
+# )
+
+# -----------------------------------------------------------------------------
+# Executável principal
+# -----------------------------------------------------------------------------
+add_executable(NOME_DO_EXECUTAVEL
+    src/main.c
+    # Adicione outros arquivos .c conforme necessário
+)
+
+target_include_directories(NOME_DO_EXECUTAVEL PRIVATE
+    ${CMAKE_CURRENT_LIST_DIR}/src
+    ${CMAKE_CURRENT_LIST_DIR}/include  # Se houver
+)
+
+# Bibliotecas para o executável principal
+if(ENABLE_WIRELESS AND (${PICO_BOARD} STREQUAL "pico_w"))
+    # Configuração com suporte wireless (para Pico W)
+    target_link_libraries(NOME_DO_EXECUTAVEL
+        pico_stdlib
+        # Adicione outras bibliotecas do SDK conforme necessário
+        pico_cyw43_arch_none  # Adiciona suporte wireless básico (sem networking)
+        m                     # Biblioteca matemática (se necessário)
+        # NOME_DA_BIBLIOTECA  # Se tiver bibliotecas personalizadas
+    )
+    
+    message(STATUS "Compilando com suporte wireless para Pico W")
+else()
+    # Configuração padrão (sem wireless)
+    target_link_libraries(NOME_DO_EXECUTAVEL
+        pico_stdlib
+        # Adicione outras bibliotecas do SDK conforme necessário
+        m                     # Biblioteca matemática (se necessário)
+        # NOME_DA_BIBLIOTECA  # Se tiver bibliotecas personalizadas
+    )
+    
+    message(STATUS "Compilando versão padrão sem componentes wireless")
+endif()
+
+# Configura a saída via USB e UART
+pico_enable_stdio_usb(NOME_DO_EXECUTAVEL 1)
+pico_enable_stdio_uart(NOME_DO_EXECUTAVEL 1)  # 0 para desativar UART
+
+# Gera arquivos extras como .uf2
+pico_add_extra_outputs(NOME_DO_EXECUTAVEL) 
+
+# -----------------------------------------------------------------------------
+# Instruções para compilação
+# -----------------------------------------------------------------------------
+# Para compilar com suporte wireless (apenas para Pico W):
+#   cmake -DENABLE_WIRELESS=ON -DPICO_BOARD=pico_w ..
+#
+# Para compilar a versão padrão (sem wireless):
+#   cmake .. 
+```
+
+## 🔄 Personalização
+Ao usar este modelo, substitua:
+
+- `NOME_DO_PROJETO`: Nome do seu projeto
+- `NOME_DO_EXECUTAVEL`: Nome do executável final (geralmente igual ao nome do projeto)
+- `NOME_DA_BIBLIOTECA`: Nome de bibliotecas personalizadas (se houver)
+
+## 📚 Bibliotecas Comuns do SDK
+Adicione conforme necessário:
+
+- `hardware_adc`: Para funcionalidades ADC (sensores analógicos, temperatura)
+- `hardware_i2c`: Para comunicação I2C (displays, sensores)
+- `hardware_spi`: Para comunicação SPI
+- `hardware_pwm`: Para controle PWM (controle de motores, LEDs)
+- `hardware_uart`: Para comunicação serial UART adicional
+- `hardware_gpio`: Para controle direto de GPIO
+- `hardware_timer`: Para funcionalidades de temporização precisas
+- `pico_multicore`: Para programação multicore
+- `hardware_clocks`: Para controle de relógios
+- `hardware_dma`: Para acesso direto à memória
+- `hardware_rtc`: Para funcionalidades de relógio em tempo real
+
+## ⚠️ Considerações para Windows
+Para evitar problemas de compilação em Windows:
+
+1. Sempre utilize o caminho absoluto para o SDK (como mostrado no modelo)
+2. Utilize a versão padrão (não wireless) sempre que possível
+3. Se precisar de funcionalidades wireless, habilite explicitamente com `-DENABLE_WIRELESS=ON`
+
+## ✅ Boas Práticas
+1. Mantenha a organização por seções comentadas
+2. Sempre inclua instruções de compilação no final do arquivo
+3. Use variáveis para evitar repetição de caminhos ou valores
+4. Documente bibliotecas personalizadas
+5. Mantenha opções condicionais para Pico vs Pico W
+

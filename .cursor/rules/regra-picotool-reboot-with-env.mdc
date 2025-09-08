@@ -1,0 +1,8 @@
+---
+description: Regra para reboot da Raspberry Pi Pico usando picotool via terminal com variáveis de ambiente habilitadas
+globs: 
+alwaysApply: false
+---
+Regra para reboot da Raspberry Pi Pico usando picotool via terminal com variáveis de ambiente habilitadas. Comando: picotool reboot -f -u
+Essa regra só deve ser acionada se o usuário solicitar.
+

@@ -1,0 +1,56 @@
+---
+description: Regras para Compilação sem Componentes Wireless na Raspberry Pi Pico
+globs: 
+alwaysApply: false
+---
+# 📜 Regras para Compilação sem Componentes Wireless na Raspberry Pi Pico
+
+## 🎯 Objetivo
+Esta regra fornece instruções para compilar projetos Raspberry Pi Pico sem depender dos componentes wireless, o que pode causar erros de compilação em alguns ambientes Windows.
+
+## 🔧 Problema
+A compilação de projetos para Raspberry Pi Pico W pode falhar no passo `pioasmBuild` em sistemas Windows, especialmente quando:
+1. O caminho do SDK ou do projeto contém espaços
+2. A ferramenta pioasm não é compilada corretamente
+3. Conflitos com a configuração do compilador
+
+## 💻 Solução Atualizada
+O CMakeLists.txt deve ser configurado para permitir compilação com ou sem componentes wireless:
+
+```cmake
+# Configuração no CMakeLists.txt
+set(PICO_BOARD pico)
+#set(PICO_BOARD pico_w)
+
+# Opções para configuração do projeto
+option(ENABLE_WIRELESS "Habilitar componentes wireless (pode causar erros em Windows)" ON)
+```
+
+Para compilar com ou sem wireless, use os seguintes comandos:
+
+```bash
+# Versão sem wireless (padrão)
+cmake ..
+
+# Versão com wireless (apenas para Pico W)
+cmake -DENABLE_WIRELESS=ON -DPICO_BOARD=pico_w ..
+```
+
+- Para evitar erros de caminho, certifique-se de que o diretório de compilação não contenha espaços e use um script de compilação personalizado, como o criado anteriormente.
+
+## 🚀 Abordagem para compilação
+Se a compilação falhar com erros relacionados a `pioasmBuild`, use o seguinte procedimento:
+
+1. Faça backup do CMakeLists.txt original
+2. Modifique o CMakeLists.txt para usar a placa Pico padrão e remover as dependências de wireless
+3. Recompile o projeto
+- Se a compilação falhar, tente usar um script batch (ex: no_wireless.bat) para automatizar os comandos de cmake e build.
+
+4. Uma vez compilado, se você precisar dos recursos wireless futuramente, você pode:
+   - Instalar o SDK em um caminho sem espaços
+   - Usar WSL (Windows Subsystem for Linux) para compilação
+   - Atualizar todas as ferramentas de desenvolvimento
+
+## ⚠️ Aviso
+Esta alteração desabilitará quaisquer funcionalidades que dependam do módulo wireless da Pico W. Use apenas se o seu projeto não precisar de conectividade Wi-Fi ou Bluetooth.
+

@@ -1,0 +1,25 @@
+---
+description: regra de formatação e conversão de arquivos markdown para DOCX quando especificamente solicitado pelo usuário
+globs: 
+alwaysApply: false
+---
+# Regra de Formatação e Conversão
+
+Esta regra descreve o processo para formatar documentos Markdown e convertê-los para DOCX, garantindo que links sejam visíveis e clicáveis.
+
+## Objetivo Principal
+O objetivo principal desta regra é formatar o texto sem alterar suas palavras ou conteúdo semântico, apenas corrigindo possíveis erros gramaticais e formatando para um padrão documental elegante. A formatação deve preservar o significado original enquanto melhora a apresentação visual.
+
+## Passos para Formatação:
+1. Edite o arquivo Markdown para tornar links visíveis (ex.: usando negrito em textos de links).
+2. Certifique-se de que o arquivo esteja no formato correto.
+
+## Passos para Conversão com Pandoc:
+1. Instale o Pandoc se não estiver instalado.
+2. Execute o comando no terminal: `pandoc "caminho/para/arquivo.md" -o "caminho/para/arquivo.docx"`.
+3. Abra o arquivo DOCX resultante para verificar links clicáveis.
+
+Exemplo de comando:
+- `pandoc "C:\Users\Jorge Wilker Tech\Downloads\Tarefa_ Pesquisa sobre Aplicações da Internet das Coisas.md" -o "C:\Users\Jorge Wilker Tech\Downloads\Tarefa_ Pesquisa sobre Aplicações da Internet das Coisas.docx"`
+
+Esta regra pode ser usada por agentes futuros para automatizar ou documentar o processo. 

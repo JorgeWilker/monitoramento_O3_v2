@@ -1,0 +1,53 @@
+---
+description: 
+globs: 
+alwaysApply: true
+---
+# 📜 Licenciamento GPL-3.0 para Projetos
+
+## 🔍 Descrição
+Este projeto é licenciado sob GNU General Public License v3.0 (GPL-3.0), uma licença copyleft que garante as liberdades de compartilhar e modificar o software, assegurando que ele permaneça livre para todos os usuários.
+
+## 📋 Requisitos da Licença
+- O código-fonte deve estar disponível ao distribuir o software
+- Qualquer software derivado deve ser distribuído sob os mesmos termos (GPL-3.0)
+- Modificações devem ser claramente marcadas como alteradas
+- Avisos de copyright devem ser preservados
+
+## 🖊️ Inclusão nos Arquivos de Código
+Todos os arquivos de código-fonte (.c e .h) devem conter um aviso de copyright no formato:
+
+```c
+/*
+ * Copyright (C) [ANO] [NOME DO AUTOR]
+ *
+ * Este programa é software livre: você pode redistribuí-lo e/ou modificá-lo
+ * sob os termos da GNU General Public License conforme publicada pela
+ * Free Software Foundation, tanto a versão 3 da Licença, ou
+ * (a seu critério) qualquer versão posterior.
+ *
+ * Este programa é distribuído na esperança de que seja útil,
+ * mas SEM QUALQUER GARANTIA; sem mesmo a garantia implícita de
+ * COMERCIALIZAÇÃO ou ADEQUAÇÃO A UM DETERMINADO FIM. Veja o
+ * GNU General Public License para mais detalhes.
+ *
+ * Você deve ter recebido uma cópia da GNU General Public License
+ * junto com este programa. Se não, veja <https://www.gnu.org/licenses/>.
+ */
+```
+
+## 📚 Referência no README.md
+O arquivo README.md deve conter uma seção de licença que mencione explicitamente:
+
+```markdown
+## 📜 Licença
+Este projeto é licenciado sob GNU General Public License v3.0 (GPL-3.0).
+Para mais detalhes, consulte o arquivo [LICENSE](mdc:LICENSE) ou visite 
+<https://www.gnu.org/licenses/gpl-3.0.html>.
+```
+
+## ⚠️ Observações Importantes
+- A aplicação desta licença é obrigatória para todos os componentes do projeto
+- Bibliotecas de terceiros com licenças compatíveis podem ser utilizadas, mas devem ser claramente documentadas
+- Ao incorporar código de outras fontes, verifique a compatibilidade da licença
+
