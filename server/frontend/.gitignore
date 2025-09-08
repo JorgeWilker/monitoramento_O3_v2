@@ -1,0 +1,33 @@
+# Node.js
+node_modules/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+*.log
+
+# Vite build
+dist/
+dist-ssr/
+*.local
+
+# Editor e SO
+.DS_Store
+Thumbs.db
+
+# Ambiente
+.env.local
+.env.*.local
+
+# VSCode
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json
+
+# IDEs
+.idea/
+*.iml
+
+# Outros caches
+*.cache
+.cache/
