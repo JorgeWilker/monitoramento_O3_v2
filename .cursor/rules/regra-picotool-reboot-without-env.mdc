@@ -1,9 +1,0 @@
----
-description: Regra para reboot da Raspberry Pi Pico usando picotool via terminal sem variáveis de ambiente
-globs: 
-alwaysApply: false
----
-Regra para reboot da Raspberry Pi Pico usando picotool via terminal sem variáveis de ambiente.
-Comando: & "C:\Users\Jorge Wilker Tech\.pico-sdk\picotool\2.1.1\picotool\picotool.exe" reboot -f -u
-Essa regra só deve ser acionada se o usuário solicitar.
-

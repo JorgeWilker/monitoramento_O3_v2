@@ -1,0 +1,43 @@
+# Build artifacts
+build/
+*.elf
+*.bin
+*.hex
+*.map
+*.dis
+*.o
+*.a
+
+# Editor configurations (internal use only)
+.cursor/
+cursor-rules.json
+.vscode/
+*.code-workspace
+
+# Temporary files
+*.tmp
+*.temp
+*.log
+.DS_Store
+Thumbs.db
+
+# Debug files
+*.gdb
+*.dmp
+debug/
+logs/
+
+# Dependencies and caches
+.pico-sdk/
+.cache/
+node_modules/
+
+# Python files (keeping bin_to_uf2.py as it's project specific)
+# *.py
+
+# Documentation files (keeping README.md as it's important)
+*.mdc
+
+# Project specific (add as needed)
+# secrets/
+# *.key
