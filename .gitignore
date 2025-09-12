@@ -3,6 +3,7 @@ build/
 *.elf
 *.bin
 *.hex
+*.uf2
 *.map
 *.dis
 *.o
@@ -32,12 +33,13 @@ logs/
 .cache/
 node_modules/
 
-# Python files (keeping bin_to_uf2.py as it's project specific)
-# *.py
+# Python files
+*.py
 
-# Documentation files (keeping README.md as it's important)
+# Documentation files
+*.md
 *.mdc
 
-# Project specific (add as needed)
-# secrets/
-# *.key
+# Project specific
+CMakeDoxyfile.in
+CMakeDoxygenDefaults.cmake

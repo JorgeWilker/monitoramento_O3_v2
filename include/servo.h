@@ -1,12 +1,10 @@
-/**
- * @file servo.h
- * @brief Biblioteca para controle de servo motores usando PWM na Raspberry Pi Pico
- * 
- * Esta biblioteca permite controlar servo motores hobby padrão (como o SG90)
- * usando PWM gerado pela Raspberry Pi Pico.
- * 
- * Baseado na biblioteca pico-servo: https://github.com/markushi/pico-servo
- */
+// Interface para controle de servo motores SG90 em aplicações médicas
+// Define protótipos e configurações para controle de ventilação automática
+// Sistema otimizado para controle de abertura/fechamento de saídas de ar
+// Utiliza PWM da Raspberry Pi Pico para controle preciso de posicionamento
+// Autores: JORGE WILKER MAMEDE DE ANDRADE, MAURICIO GONÇALES,
+//          ROGER DE LIMA ARAUJO DE MELO, GUILHERME ALVES DOS SANTOS
+// Setembro de 2025
 
 #ifndef SERVO_H
 #define SERVO_H
@@ -19,24 +17,16 @@
 extern "C" {
 #endif
 
-/**
- * @brief Configurações padrão para servo motores hobby
- * 
- * A maioria dos servos hobby (como SG90) opera com:
- * - Frequência: 50Hz (período de 20ms)
- * - Pulso mínimo: 1ms (0°)
- * - Pulso máximo: 2ms (180°)
- * - Pulso neutro: 1.5ms (90°)
- */
+// Configurações padrão para servo motores SG90 em aplicações médicas
+// Frequência: 50Hz (período de 20ms)
+// Pulso mínimo: 1ms (0°) - Pulso máximo: 2ms (180°) - Pulso neutro: 1.5ms (90°)
 #define SERVO_FREQUENCY_HZ      50      // Frequência padrão para servos hobby
 #define SERVO_PERIOD_MS         20      // Período em milissegundos (1000/50Hz)
 #define SERVO_MIN_PULSE_US      500     // Pulso mínimo em microssegundos (0°)
 #define SERVO_MAX_PULSE_US      2400    // Pulso máximo em microssegundos (180°)
 #define SERVO_NEUTRAL_PULSE_US  1500    // Pulso neutro em microssegundos (90°)
 
-/**
- * @brief Limites angulares suportados
- */
+// Limites angulares suportados pelo servo SG90
 #define SERVO_MIN_ANGLE         0       // Ângulo mínimo em graus
 #define SERVO_MAX_ANGLE         180     // Ângulo máximo em graus
 

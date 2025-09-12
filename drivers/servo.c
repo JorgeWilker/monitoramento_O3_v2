@@ -15,9 +15,7 @@
 // Array para armazenar informações de servos ativos (máximo 29 pinos GPIO)
 static servo_info_t servo_instances[29] = {0};
 
-/**
- * @brief Inicializa estrutura de informações do servo
- */
+// Inicializa estrutura de informações do servo
 static void servo_init_info(uint gpio_pin) {
     if (gpio_pin >= 29) return;
     
@@ -28,16 +26,12 @@ static void servo_init_info(uint gpio_pin) {
     servo_instances[gpio_pin].current_angle = 90; // Posição inicial neutra
 }
 
-/**
- * @brief Valida se o pino GPIO é válido para PWM
- */
+// Valida se o pino GPIO é válido para PWM
 static bool servo_validate_gpio(uint gpio_pin) {
     return gpio_pin < 29; // GPIO 0-28 são válidos no Pico
 }
 
-/**
- * @brief Converte ângulo em duty cycle para PWM
- */
+// Converte ângulo em duty cycle para PWM
 static uint16_t servo_angle_to_duty_cycle(uint16_t angle_degrees, uint16_t wrap_value) {
     // Limita o ângulo entre 0° e 180°
     if (angle_degrees > SERVO_MAX_ANGLE) {

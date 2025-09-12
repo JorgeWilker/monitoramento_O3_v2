@@ -4,7 +4,7 @@
 // Validação rigorosa de protocolo com suporte a múltiplas unidades
 // Autores: JORGE WILKER MAMEDE DE ANDRADE, MAURICIO GONÇALES,
 //          ROGER DE LIMA ARAUJO DE MELO, GUILHERME ALVES DOS SANTOS
-// Agosto de 2025
+// Setembro de 2025
 
 #include <stdio.h>
 #include <stdint.h>

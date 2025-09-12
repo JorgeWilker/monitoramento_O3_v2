@@ -3,7 +3,7 @@
 // Sistema otimizado para buzzers piezoelétricos MLT-8530
 // Autores: JORGE WILKER MAMEDE DE ANDRADE, MAURICIO GONÇALES,
 //          ROGER DE LIMA ARAUJO DE MELO, GUILHERME ALVES DOS SANTOS
-// Agosto de 2025
+// Setembro de 2025
 
 #ifndef BUZZER_H
 #define BUZZER_H
@@ -11,7 +11,7 @@
 #include "pico/stdlib.h"
 
 // Configuração de hardware para sistema de alertas médicos
-#define BUZZER_PIN 10                   // GPIO configurado para buzzer de emergência
+// BUZZER_PIN definido no arquivo principal sistema_medica_O3.c
 
 // Protótipos das funções de controle sonoro
 void pwm_init_buzzer(uint pin);         // Inicialização do sistema PWM para alertas

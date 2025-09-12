@@ -4,7 +4,7 @@
 // Frequências calibradas para máxima eficiência e clareza auditiva
 // Autores: JORGE WILKER MAMEDE DE ANDRADE, MAURICIO GONÇALES,
 //          ROGER DE LIMA ARAUJO DE MELO, GUILHERME ALVES DOS SANTOS
-// Agosto de 2025
+// Setembro de 2025
 
 #include <stdio.h>
 #include "pico/stdlib.h"
@@ -13,7 +13,7 @@
 #include "buzzer.h"
 
 // Configuração GPIO para sistema de alerta médico
-#define BUZZER_PIN 10                   // GPIO dedicado para alertas sonoros
+// BUZZER_PIN definido no arquivo principal sistema_medica_O3.c
 
 // Sequência de notas para teste de sistema (tema Star Wars)
 // Utilizada para verificação de funcionamento durante inicialização
@@ -44,10 +44,22 @@ void pwm_init_buzzer(uint pin) {
 void play_tone(uint pin, uint frequency, uint duration_ms) {
     uint slice_num = pwm_gpio_to_slice_num(pin);        // Obtenção do slice PWM
     uint32_t clock_freq = clock_get_hz(clk_sys);        // Frequência do clock do sistema
-    uint32_t top = clock_freq / frequency - 1;          // Cálculo do período PWM
-
-    pwm_set_wrap(slice_num, top);                       // Configuração do período
-    pwm_set_gpio_level(pin, top / 2);                   // Duty cycle 50% para máxima eficiência
+    
+    // Calcular divisor de clock apropriado para a frequência desejada
+    uint32_t div = clock_freq / (frequency * 65535);
+    if (div < 1) div = 1;
+    if (div > 255) div = 255;
+    
+    uint32_t top = (clock_freq / div) / frequency - 1;  // Cálculo do período PWM
+    if (top > 65535) top = 65535;                       // Limitar ao máximo de 16 bits
+    
+    // Configurar PWM
+    pwm_config config = pwm_get_default_config();
+    pwm_config_set_clkdiv(&config, (float)div);
+    pwm_config_set_wrap(&config, top);
+    pwm_init(slice_num, &config, true);
+    
+    pwm_set_gpio_level(pin, top / 20);                  // Duty cycle 5% para volume muito baixo
 
     sleep_ms(duration_ms);                              // Duração controlada do alerta
 

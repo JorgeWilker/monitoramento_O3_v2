@@ -1,241 +1,96 @@
-# Teste Servo Motor SG90 - Raspberry Pi Pico
+Projetos de Sistemas Embarcados - EmbarcaTech 2025
 
-Este projeto demonstra como controlar um micro servo motor SG90 da Tower Pro usando uma Raspberry Pi Pico no GPIO 18.
+# 🏥 Sistema de Monitoramento de Ozônio para Clínicas de Ozonioterapia
+ 
+**Equipe:**  Jorge Wilker Mamede de Andrade, Mauricio Gonçales, Roger de Lima Araujo de Melo, Guilherme Alves dos Santos  
+**Curso:** Residência Tecnológica em Sistemas Embarcados  
+**Instituição:** EmbarcaTech - Instituto Hardware BR  
+**Local:** Campinas, Setembro de 2025
 
-## 📋 Componentes Necessários
+## 🎯 Objetivo
 
-- 1x Raspberry Pi Pico
-- 1x Micro Servo Motor SG90 (Tower Pro)
-- Jumpers para conexão
-- Protoboard (opcional)
-- Fonte de alimentação externa 5V (recomendada para servos)
+Este projeto desenvolve um sistema IoT de baixo custo para monitoramento contínuo da concentração de ozônio em clínicas de ozonioterapia. O sistema visa garantir a segurança de profissionais e pacientes através do controle automatizado dos níveis de O3, implementando alertas visuais, sonoros e ventilação automática quando necessário.
 
-## 🔌 Conexões
+O dispositivo monitora os níveis de ozônio em tempo real, classificando-os em 6 níveis de risco (0,1-100 ppm) conforme normas regulamentadoras, e ativa automaticamente sistemas de segurança quando detectadas concentrações perigosas.
 
-### Servo SG90 → Raspberry Pi Pico
+## 🔧 Componentes Usados
 
-| Servo SG90 | Pico GPIO | Cor do Fio | Função |
-|------------|-----------|------------|--------|
-| VCC (Vermelho) | VBUS (Pino 40) | Vermelho | Alimentação +5V |
-| GND (Marrom/Preto) | GND (Pino 38) | Marrom | Terra |
-| PWM (Laranja/Amarelo) | GPIO 18 (Pino 24) | Laranja | Sinal de Controle |
+### Hardware Principal
+- **Microcontrolador:** Raspberry Pi Pico (RP2040)
+- **Sensor:** ZE14-O3 (sensor eletroquímico de ozônio com interface UART)
+- **Display:** OLED SSD1306 128x64 (interface I2C)
+- **Atuadores:**
+  - Servo SG90 (controle de abertura/fechamento de saídas de ar)
+  - Cooler PWM (ventilação forçada via driver L9110-S)
+  - LED RGB (indicação visual por cores)
+  - Buzzer MLT-8530 (alertas sonoros diferenciados)
 
-### Diagrama de Conexão
+### Software e Ferramentas
+- **SDK:** Raspberry Pi Pico SDK 2.1.1
+- **Compilador:** ARM GCC Toolchain 14.2
+- **Build System:** CMake + Ninja
+- **Linguagem:** C11/C++17
+
+## ⚡ Pinagem dos Dispositivos
+
+| Componente | Pino GPIO | Função | Observações |
+|------------|-----------|---------|-------------|
+| **Sensor ZE14-O3** | | |
+| - TX | GPIO 8 | UART1 TX | Comunicação serial |
+| - RX | GPIO 9 | UART1 RX | Comunicação serial |
+| **Display OLED SSD1306** | | |
+| - SDA | GPIO 14 | I2C1 SDA | Interface I2C |
+| - SCL | GPIO 15 | I2C1 SCL | Interface I2C |
+| **Servo SG90** | GPIO 16 | PWM | Controle de posição |
+| **Cooler PWM** | GPIO 4 | PWM | Ventilação (IN1 L9110-S) |
+| **LED RGB** | | |
+| - Verde | GPIO 11 | Digital Out | Indicação níveis seguros |
+| - Azul | GPIO 12 | Digital Out | Indicação sistema ativo |
+| - Vermelho | GPIO 13 | Digital Out | Indicação níveis críticos |
+| **Buzzer** | GPIO 10 | PWM | Alertas sonoros |
+| **LED Onboard** | GPIO 25 | Digital Out | Status do sistema |
+
+## 📈 Resultados Esperados
+
+### Funcionamento Normal
+- **Display OLED:** Mostra concentração atual, nível de risco e status do sistema
+- **LED RGB:** Indica visualmente o nível de ozônio por cores
+- **Monitoramento:** Leituras contínuas a cada segundo via sensor ZE14-O3
+
+### Ativação de Segurança (≥5.0 ppm)
+- **Servo:** Abre automaticamente para ventilação
+- **Cooler:** Liga em velocidade máxima para circulação de ar
+- **LED:** Pisca vermelho indicando nível crítico
+- **Buzzer:** Emite alertas sonoros diferenciados por nível
+
+### Desativação Segura (≤0.2 ppm)
+- **Servo:** Fecha quando ozônio atinge nível seguro
+- **Cooler:** Para ventilação
+- **LED:** Retorna à cor verde (nível seguro)
+- **Sistema:** Volta ao monitoramento normal
+
+## 📂 Estrutura do Projeto
 
 ```
-Servo SG90          Raspberry Pi Pico
-┌─────────────┐     ┌─────────────────┐
-│  VCC (5V)   │────▶│ VBUS (Pino 40) │
-│  GND        │────▶│ GND  (Pino 38) │
-│  PWM        │────▶│ GPIO18(Pino 24)│
-└─────────────┘     └─────────────────┘
-```
 
-## 🚀 Funcionalidades
+## 🔒 Níveis de Segurança Implementados
 
-- **Controle Preciso**: Posicionamento de 0° a 180° com precisão
-- **Movimento Suave**: Função para movimento gradual entre posições
-- **Configuração Flexível**: Fácil alteração do GPIO de controle
-- **Debugging**: Saída via USB para monitoramento
-- **API Completa**: Funções para habilitação, controle e desabilitação
+| Nível | Concentração | Cor LED | Ação do Sistema | Risco |
+|-------|-------------|---------|----------------|-------|
+| 0 | < 0.1 ppm | Branco piscante | Monitoramento | Sem detecção |
+| 1 | 0.1-1.0 ppm | Verde fixo | Monitoramento | Detectável |
+| 2 | 1.0-2.0 ppm | Verde fixo | Monitoramento | Baixo |
+| 3 | 2.0-5.0 ppm | Amarelo fixo | Monitoramento | Moderado |
+| 4 | 5.0-8.0 ppm | Vermelho piscante | **Servo + Cooler ON** | Alto |
+| 5 | 8.0-10.0 ppm | Vermelho fixo | **Servo + Cooler ON** | Crítico |
+| 6 | 10.0-100 ppm | Vermelho piscante | **Servo + Cooler ON** | Letal |
 
-## 📁 Estrutura do Projeto
+## 📜 Licença
 
-```
-Teste servo motor/
-├── src/
-│   ├── servo.h          # Cabeçalho da biblioteca servo
-│   └── servo.c          # Implementação da biblioteca servo
-├── .cursor/
-│   └── rules/           # Regras do Cursor IDE
-├── CMakeLists.txt       # Configuração de compilação
-├── pico_sdk_import.cmake# Importação do SDK do Pico
-├── .gitignore          # Arquivos ignorados pelo git
-└── README.md           # Este arquivo
-```
-
-## 🔧 Requisitos de Sistema
-
-### Software Necessário
-
-- **CMake** (versão 3.13 ou superior)
-- **ARM GNU Toolchain** para compilação cruzada
-- **Raspberry Pi Pico SDK**
-- **Git** para versionamento
-- **Visual Studio Code** com extensão C/C++ (opcional)
-
-### Variáveis de Ambiente
-
-Configure a variável de ambiente `PICO_SDK_PATH`:
-
-```bash
-# Windows (PowerShell)
-$env:PICO_SDK_PATH = "C:\\caminho\\para\\pico-sdk"
-
-# Windows (CMD)
-set PICO_SDK_PATH=C:\\caminho\\para\\pico-sdk
-
-# Linux/macOS
-export PICO_SDK_PATH=/caminho/para/pico-sdk
-```
-
-## 🛠️ Compilação
-
-### 1. Criar diretório de build
-
-```bash
-mkdir build
-cd build
-```
-
-### 2. Configurar CMake
-
-```bash
-cmake .. -G "NMake Makefiles"
-```
-
-### 3. Compilar o projeto
-
-```bash
-cmake --build .
-```
-
-### 4. Resultado
-
-O arquivo `servo_sg90_test.uf2` será gerado no diretório `build/`.
-
-## 📤 Upload para o Pico
-
-1. **Conecte o Pico no modo BOOTSEL**:
-   - Segure o botão BOOTSEL
-   - Conecte o cabo USB ao computador
-   - Solte o botão BOOTSEL
-
-2. **Copie o arquivo .uf2**:
-   - O Pico aparecerá como drive USB (RPI-RP2)
-   - Copie `servo_sg90_test.uf2` para o drive
-   - O Pico reiniciará automaticamente
-
-## 🎮 Uso da API
-
-### Exemplo Básico
-
-```c
-#include "src/servo.h"
-
-#define SERVO_PIN 18
-
-int main() {
-    stdio_init_all();
-    
-    // Habilitar servo no GPIO 18
-    servo_enable(SERVO_PIN);
-    
-    // Mover para 90° (posição central)
-    servo_set_position(SERVO_PIN, 90);
-    
-    // Movimento suave para 180°
-    servo_move_smooth(SERVO_PIN, 180, 2, 50);
-    
-    return 0;
-}
-```
-
-### Funções Disponíveis
-
-```c
-// Habilitação e controle básico
-bool servo_enable(uint gpio_pin);
-bool servo_set_position(uint gpio_pin, uint16_t angle_degrees);
-bool servo_disable(uint gpio_pin);
-
-// Controle avançado
-bool servo_set_pulse_width(uint gpio_pin, uint16_t pulse_width_us);
-bool servo_move_smooth(uint gpio_pin, uint16_t target_angle, uint16_t step_size, uint32_t delay_ms);
-
-// Utilitários
-uint16_t servo_get_position(uint gpio_pin);
-bool servo_is_enabled(uint gpio_pin);
-uint16_t servo_angle_to_pulse_width(uint16_t angle_degrees);
-```
-
-## 📊 Especificações Técnicas
-
-### Servo SG90
-
-- **Tensão de Operação**: 4.8V - 6V
-- **Corrente**: 100-250mA (em movimento)
-- **Torque**: 1.8 kg⋅cm (4.8V) / 2.2 kg⋅cm (6V)
-- **Velocidade**: 0.1s/60° (4.8V) / 0.08s/60° (6V)
-- **Ângulo de Rotação**: 180° ± 10°
-- **Peso**: 9g
-- **Dimensões**: 22.9 × 12.2 × 28.5mm
-
-### Sinal PWM
-
-- **Frequência**: 50Hz (período de 20ms)
-- **Pulso para 0°**: 1ms (5% duty cycle)
-- **Pulso para 90°**: 1.5ms (7.5% duty cycle)
-- **Pulso para 180°**: 2ms (10% duty cycle)
-
-## 🐛 Solução de Problemas
-
-### Servo não se move
-
-1. **Verifique as conexões**:
-   - VCC conectado a VBUS (5V)
-   - GND conectado ao terra
-   - Sinal PWM no GPIO correto
-
-2. **Verifique a alimentação**:
-   - Use fonte externa se necessário
-   - Corrente suficiente (300mA+)
-
-3. **Verifique o código**:
-   - `servo_enable()` foi chamado?
-   - GPIO correto configurado?
-
-### Movimento errático
-
-1. **Problemas de alimentação**:
-   - Use fonte externa estável
-   - Capacitor de desacoplamento
-
-2. **Interferência**:
-   - Cabos mais curtos
-   - Blindagem dos fios
-
-### Erro de compilação
-
-1. **SDK não encontrado**:
-   - Verifique `PICO_SDK_PATH`
-   - Reinstale o SDK se necessário
-
-2. **CMake muito antigo**:
-   - Atualize para versão 3.13+
-
-## 📝 Licença
-
-Este projeto está licenciado sob a Licença MIT - veja o arquivo [LICENSE](LICENSE) para detalhes.
-
-## 🤝 Contribuições
-
-Contribuições são bem-vindas! Por favor:
-
-1. Faça um Fork do projeto
-2. Crie uma branch para sua feature (`git checkout -b feature/AmazingFeature`)
-3. Commit suas mudanças (`git commit -m 'Add some AmazingFeature'`)
-4. Push para a branch (`git push origin feature/AmazingFeature`)
-5. Abra um Pull Request
-
-## 📚 Referências
-
-- [Raspberry Pi Pico Datasheet](https://datasheets.raspberrypi.org/pico/pico-datasheet.pdf)
-- [RP2040 Datasheet](https://datasheets.raspberrypi.org/rp2040/rp2040-datasheet.pdf)
-- [Pico SDK Documentation](https://raspberrypi.github.io/pico-sdk-doxygen/)
-- [Servo SG90 Datasheet](http://www.ee.ic.ac.uk/pcheung/teaching/DE1_EE/stores/sg90_datasheet.pdf)
-- [Biblioteca pico-servo original](https://github.com/markushi/pico-servo)
+Este projeto é licenciado sob GNU General Public License v3.0 (GPL-3.0).
+Para mais detalhes, consulte o arquivo [LICENSE](LICENSE) ou visite 
+<https://www.gnu.org/licenses/gpl-3.0.html>.
 
 ---
 
-**Desenvolvido para EmbarcaTech - Teste de Servo Motor SG90**
+**Nota:** Este sistema foi desenvolvido para fins educacionais e de pesquisa no programa EmbarcaTech. Para uso em aplicações médicas reais, consulte profissionais especializados e normas regulamentadoras específicas.

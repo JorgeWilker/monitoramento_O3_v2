@@ -29,19 +29,19 @@ pico_sdk_init()
 
 # Incluir diretórios de cabeçalhos
 include_directories(
-    ${CMAKE_CURRENT_SOURCE_DIR}/Projeto-Final-Embarcatech/include
-    ${CMAKE_CURRENT_SOURCE_DIR}/Projeto-Final-Embarcatech/drivers
-    ${CMAKE_CURRENT_SOURCE_DIR}/Projeto-Final-Embarcatech/src
+    ${CMAKE_CURRENT_SOURCE_DIR}/include
+    ${CMAKE_CURRENT_SOURCE_DIR}/drivers
+    ${CMAKE_CURRENT_SOURCE_DIR}/src
 )
 
 # Criar executável principal
 add_executable(projeto_final_segunda_fase
-    Projeto-Final-Embarcatech/src/sistema_medica_O3.c
-    Projeto-Final-Embarcatech/drivers/servo.c
-    Projeto-Final-Embarcatech/drivers/buzzer.c
-    Projeto-Final-Embarcatech/drivers/ZE14O3.c
-    Projeto-Final-Embarcatech/drivers/uart.c
-    Projeto-Final-Embarcatech/include/ssd1306_i2c.c
+    src/sistema_medica_O3.c
+    drivers/servo.c
+    drivers/buzzer.c
+    drivers/ZE14O3.c
+    drivers/uart.c
+    include/ssd1306_i2c.c
 )
 
 # Configurar stdio: habilita USB e UART
@@ -59,9 +59,8 @@ target_link_libraries(projeto_final_segunda_fase
     pico_time
 )
 
-# Desabilitar dependência do picotool
-set(PICOTOOL_FETCH_FROM_GIT OFF CACHE BOOL "Disable picotool auto-fetch")
-set(PICO_NO_PICOTOOL ON CACHE BOOL "Disable picotool dependency")
+# Habilitar geração de UF2 automaticamente
+set(PICO_NO_PICOTOOL OFF CACHE BOOL "Enable picotool for UF2 generation")
 
 # Saídas adicionais (hex, bin, map, dis, UF2)
 pico_add_extra_outputs(projeto_final_segunda_fase)
