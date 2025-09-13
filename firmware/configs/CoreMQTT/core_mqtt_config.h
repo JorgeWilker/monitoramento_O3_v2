@@ -30,7 +30,7 @@
 #define LIBRARY_LOG_NAME "MQTT"
 #define LIBRARY_LOG_LEVEL LOG_INFO
 //#define LIBRARY_LOG_LEVEL LOG_ERROR
-#define SdkLog( X ) printf X
+
 #include <logging_stack.h>
 
 

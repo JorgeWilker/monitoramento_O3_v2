@@ -37,7 +37,7 @@
 #endif
 
 
-
+void runTimeStats();
 
 static void app_task(void *pv)
 {
@@ -101,10 +101,7 @@ static void app_task(void *pv)
     printf("[MQTT] CONNECT OK\n");
 
     // 5) Publica uma mensagem de teste
-    o3_app_init(false, 0.0f);  // Initialize the O3 monitoring system
-
-    for (;;) {
-    }
+    o3_app_init(true, 4.0f);  // Initialize the O3 monitoring system
 
 done:
     printf("[APP] end\n");
@@ -114,16 +111,64 @@ done:
 
 
 int main(void)
-{
+{   
+    runTimeStats();
     // NADA de Wi-Fi aqui fora — deixe para a task!
     xTaskCreate(app_task, "app", 4096, NULL, tskIDLE_PRIORITY + 1, NULL);
     
     vTaskStartScheduler();
 
     // nunca deve chegar aqui
-    while (1) { }
+    while (1) { 
+    }
     return 0;
 }
 
+
+void runTimeStats() {
+    TaskStatus_t *pxTaskStatusArray;
+    volatile UBaseType_t uxArraySize, x;
+    unsigned long ulTotalRunTime;
+
+    /* Take a snapshot of the number of tasks in case it changes while this
+    function is executing. */
+    uxArraySize = uxTaskGetNumberOfTasks();
+    printf("Number of tasks %d\n", uxArraySize);
+
+    /* Allocate a TaskStatus_t structure for each task.  An array could be
+    allocated statically at compile time. */
+    pxTaskStatusArray = (TaskStatus_t *)pvPortMalloc(uxArraySize * sizeof(TaskStatus_t));
+
+    if (pxTaskStatusArray != NULL) {
+        /* Generate raw status information about each task. */
+        uxArraySize = uxTaskGetSystemState(pxTaskStatusArray,
+                                           uxArraySize,
+                                           &ulTotalRunTime);
+
+        /* For each populated position in the pxTaskStatusArray array,
+        format the raw data as human readable ASCII data. */
+        for (x = 0; x < uxArraySize; x++) {
+            printf("Task: %d \t cPri:%d \t bPri:%d \t hw:%d \t%s\n",
+                   pxTaskStatusArray[x].xTaskNumber,
+                   pxTaskStatusArray[x].uxCurrentPriority,
+                   pxTaskStatusArray[x].uxBasePriority,
+                   pxTaskStatusArray[x].usStackHighWaterMark,
+                   pxTaskStatusArray[x].pcTaskName);
+        }
+
+        /* The array is no longer needed, free the memory it consumes. */
+        vPortFree(pxTaskStatusArray);
+    } else {
+        printf("Failed to allocate space for stats\n");
+    }
+
+    HeapStats_t heapStats;
+    vPortGetHeapStats(&heapStats);
+    printf("HEAP avl: %d, blocks %d, alloc: %d, free: %d\n",
+           heapStats.xAvailableHeapSpaceInBytes,
+           heapStats.xNumberOfFreeBlocks,
+           heapStats.xNumberOfSuccessfulAllocations,
+           heapStats.xNumberOfSuccessfulFrees);
+}
 
 

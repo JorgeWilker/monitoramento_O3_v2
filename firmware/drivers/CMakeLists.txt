@@ -2,7 +2,9 @@ add_library(drivers STATIC
         buzzer.c                    # Driver PWM para alertas sonoros
         ZE14O3.c                    # Driver sensor ozônio Winsen ZE14-O3
         motor_de_passo.c            # Driver motor para ventilação automática
-        uart.c                      # Driver comunicação UART customizado
+        uart.c
+        servo.c                      # Driver comunicação UART customizado
+        ssd1306_i2c.c
         )
 
 option(ENABLE_WIRELESS "Habilitar componentes wireless para transmissão de dados" OFF)
@@ -24,6 +26,7 @@ else()
         hardware_pwm                        # Controle PWM para sistema de alertas
         hardware_clocks                     # Sincronização temporal precisa
         hardware_uart                       # Interface serial com sensor médico
+        hardware_i2c
     )
     message(STATUS "Compilando versão standalone para aplicações clínicas")
 endif()

@@ -24,7 +24,7 @@ bool wifi_join(const char *sid, const char *password, uint8_t retries) {
         attempts++;
         r = cyw43_arch_wifi_connect_timeout_ms(sid, password, CYW43_AUTH_WPA2_AES_PSK, 60000);
         if (r) {
-            printf("Failed to join AP\n");
+            printf("Failed to join Wifi\n");
             if (attempts >= retries) return false;
             vTaskDelay(2000);
         }

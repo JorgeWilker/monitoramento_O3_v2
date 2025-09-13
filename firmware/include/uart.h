@@ -3,7 +3,7 @@
 // Sistema otimizado para comunicação estável em ambiente hospitalar
 // Autores: JORGE WILKER MAMEDE DE ANDRADE, MAURICIO GONÇALES,
 //          ROGER DE LIMA ARAUJO DE MELO, GUILHERME ALVES DOS SANTOS
-// Agosto de 2025
+// Setembro de 2025
 
 #ifndef UART_H
 #define UART_H

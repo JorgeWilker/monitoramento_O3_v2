@@ -1,38 +1,47 @@
-#include <FreeRTOS.h>
-#include <task.h>
-#include <queue.h>
-#include <semphr.h>
+#pragma once
+#include <stdbool.h>
+#include <stdint.h>
+#include "FreeRTOS.h"
+#include "task.h"
+#include "queue.h"
+#include "semphr.h"
 #include "event_groups.h"
+#include "MyMQTTAgent.h"
 
-// ---- Configuração de build/execução ----
-#define STACK_BOOT      4096
-#define STACK_SENSOR    4096
-#define STACK_ALARME    4096
-#define PRIO_BOOT       1
-#define PRIO_SENSOR     3
-#define PRIO_ALARME     2
-#define PERIODO_SENSOR_MS 1000
-
-
-// ---- IPC/RTOS ----
+/* Medida publicada para MQTT e usada por alarme/UI */
 typedef struct {
-    float ppm;                 // >= 0 válido; < 0 códigos de erro (-1…-4) conforme seu driver
-    bool  via_ativo;           // true: leitura via modo ativo; false: via comando passivo (0x86)
-    bool  frame_ok;            // true se frame válido foi lido (especialmente passivo)
-    uint8_t frame_raw[20];     // bytes lidos em passivo para log/decodificação
-    int    frame_len;          // comprimento em bytes do frame_raw
+    float     ppm;
+    bool      via_ativo;   // true=ativo, false=passivo
+    uint32_t  ts_ms;       // ms desde o boot
 } medida_o3_t;
 
 
-/* Inicializa o módulo (cria fila/mutex/event group e agenda as tasks). NÃO inicia o scheduler. */
-void o3_app_init(bool modo_teste, float ppm_simulado);
+#define STACK_BOOT      4096
+#define STACK_SENSOR    4096
+#define STACK_ALARME    2048
+#define STACK_MQTT      4096
 
-/* alterar modo de teste em runtime. */
-void o3_app_set_modo_teste(bool modo_teste, float ppm_simulado);
+#define PRIO_BOOT       (tskIDLE_PRIORITY + 3)
+#define PRIO_SENSOR     (tskIDLE_PRIORITY + 3)
+#define PRIO_ALARME     (tskIDLE_PRIORITY + 2)
+#define PRIO_MQTT       (tskIDLE_PRIORITY + 2)
 
-/* Acesso aos IPCs se outro módulo precisar observar leituras/flags. */
-QueueHandle_t      o3_app_queue(void);
-EventGroupHandle_t o3_app_flags(void);
+#define EG_BIT_NEW_DATA     (1u << 0)
+#define EG_BIT_SENSOR_ATIVO (1u << 1)
 
+static QueueHandle_t q_alarm = NULL;  // fila para task_alarme
+static QueueHandle_t q_mqtt  = NULL;  // fila para task_mqtt_pub
+static SemaphoreHandle_t  mtx_uart  = NULL;
+static SemaphoreHandle_t  mtx_pwm   = NULL;
+static SemaphoreHandle_t  mtx_last  = NULL;
+static EventGroupHandle_t eg_flags  = NULL;
 
-static void task_bootstrap(void *arg);
+static volatile bool      g_modo_teste = false;
+static float              g_ppm_teste_simulado = 2.5f;
+
+#define TOPIC_PPM "clinica/ozonio/ppm"
+
+/* API */
+void          o3_app_init(bool modo_teste, float ppm_simulado);
+void          o3_app_set_modo_teste(bool modo_teste, float ppm_simulado);
+QueueHandle_t o3_app_queue(void);

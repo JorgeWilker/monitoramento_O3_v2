@@ -149,3 +149,5 @@ creds/device2.sh
 creds/device.cmake
 
 # End of https://www.toptal.com/developers/gitignore/api/c,c++,cmake
+CMakeDoxyfile.in
+CMakeDoxygenDefaults.cmake

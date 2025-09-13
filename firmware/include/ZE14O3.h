@@ -3,7 +3,7 @@
 // Implementa protocolo UART com validação rigorosa para aplicações críticas
 // Autores: JORGE WILKER MAMEDE DE ANDRADE, MAURICIO GONÇALES,
 //          ROGER DE LIMA ARAUJO DE MELO, GUILHERME ALVES DOS SANTOS
-// Agosto de 2025
+// Setembro de 2025
 
 #ifndef ZE14O3_H
 #define ZE14O3_H

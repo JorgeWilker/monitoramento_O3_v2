@@ -4,11 +4,13 @@
 // Interface otimizada para comunicação crítica em ambiente hospitalar
 // Autores: JORGE WILKER MAMEDE DE ANDRADE, MAURICIO GONÇALES,
 //          ROGER DE LIMA ARAUJO DE MELO, GUILHERME ALVES DOS SANTOS
-// Agosto de 2025
+// Setembro de 2025
 
-#include "uart.h"
+#include <stdio.h>
+#include <string.h>
+#include "pico/stdlib.h"
 #include "hardware/uart.h"
-#include "hardware/gpio.h"
+#include "uart.h"
 
 // Configurações específicas para comunicação com sensor ZE14-O3
 #define UART_ID uart1                   // UART1 selecionada para comunicação com sensor
