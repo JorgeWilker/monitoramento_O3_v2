@@ -6,6 +6,22 @@
 #ifdef __cplusplus
 extern "C" {
 #endif
+#ifndef MQTT_AGENT
+#define MQTT_AGENT
+typedef enum {
+    APP_STATE_INIT = 0,
+    APP_STATE_WIFI_INIT,
+    APP_STATE_WIFI_JOIN,
+    APP_STATE_AGENT_INIT,
+    APP_STATE_TCP_CONNECT,
+    APP_STATE_MQTT_CONNECT,
+    APP_STATE_CONNECTED,       // online e publicando
+    APP_STATE_NO_BROKER,       // nunca conseguiu chegar a CONNECT
+    APP_STATE_DISCONNECTED,    // estava conectado mas caiu
+    APP_STATE_ERROR
+} app_state_t;
+
+extern volatile app_state_t g_app_state;
 
 // Callback de aplicação para mensagens recebidas em tópicos inscritos
 typedef void (*MyMQTTAgent_MessageCallback)( const MQTTPublishInfo_t * pub );
@@ -41,4 +57,5 @@ bool MyMQTTAgent_Ping(void);
 
 #ifdef __cplusplus
 }
+#endif
 #endif

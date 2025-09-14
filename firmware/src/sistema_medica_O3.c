@@ -948,10 +948,34 @@ static void task_mqtt_pub(void *arg){
 
     char payload[192];
 
+    // estado local para warm-up e debounce
+    static app_state_t prev_state = APP_STATE_INIT;
+    static TickType_t  connected_since = 0;
+    static int         pub_fail_streak = 0;
 
     for(;;){
         medida_o3_t m;
         if (xQueueReceive(q_mqtt, &m, portMAX_DELAY) != pdTRUE) continue;
+
+        // Detecta transição para CONNECTED para iniciar warm-up
+        if (g_app_state != prev_state) {
+            if (g_app_state == APP_STATE_CONNECTED) {
+                connected_since = xTaskGetTickCount();
+            }
+            prev_state = g_app_state;
+        }
+
+        // Só tenta publicar quando realmente conectado
+        if (g_app_state != APP_STATE_CONNECTED) {
+            // opcional: vTaskDelay(pdMS_TO_TICKS(100));
+            continue; // ainda não conectado; descarta/enfileira em outro lugar se quiser
+        }
+
+        // Warm-up após CONNECT (evita publish imediato que pode falhar)
+        if ((xTaskGetTickCount() - connected_since) < pdMS_TO_TICKS(800)) {
+            vTaskDelay(pdMS_TO_TICKS(50));
+            continue;
+        }
 
         int n = snprintf(payload, sizeof(payload),
                          "{\"publisher\":\"%s\",\"ppm\":%.3f,\"via\":\"%s\",\"ts_ms\":%lu}",
@@ -962,12 +986,25 @@ static void task_mqtt_pub(void *arg){
         (void)n;
 
         if (MyMQTTAgent_Publish(TOPIC_PPM, payload, strlen(payload), MQTTQoS0)) {
+            // sucesso → zera a sequência de falhas
+            pub_fail_streak = 0;
             printf("[MQTT] PUBLISH OK: %s => %s\n", TOPIC_PPM, payload);
         } else {
-            printf("[MQTT] PUBLISH FAILED\n");
+            pub_fail_streak++;
+            printf("[MQTT] PUBLISH FAILED (streak=%d)\n", pub_fail_streak);
+
+            // Só dispara reconexão após N falhas seguidas (aqui: 3)
+            if (pub_fail_streak >= 3) {
+                g_app_state = APP_STATE_DISCONNECTED;
+                pub_fail_streak = 0; // zera para o próximo ciclo
+            }
+
+            // pequeno respiro para não martelar o broker
+            vTaskDelay(pdMS_TO_TICKS(100));
         }
     }
 }
+
 
 // =================== TASK: Alarme (processar_leitura + prints de nível) ===================
 static void task_alarme(void *arg){

@@ -39,75 +39,181 @@
 
 void runTimeStats();
 
+volatile app_state_t g_app_state = APP_STATE_INIT;
+
+
 static void app_task(void *pv)
 {
     (void) pv;
 
-    // Se quiser logs USB/UART:
     stdio_init_all();
     vTaskDelay(pdMS_TO_TICKS(1500));
     printf("\n[APP] start\n");
 
-    // 1) Wi-Fi: faça init/join **depois** do scheduler (estamos numa task)
-    printf("[WiFi] init...\n");
-    if (!wifi_init()) {
-        printf("[WiFi] init FAILED\n");
-        goto done;
-    }
-    printf("[WiFi] join SSID=\"%s\" ...\n", WIFI_SSID);
-    if (!wifi_join(WIFI_SSID, WIFI_PASSWORD, WIFI_RETRIES)) {
-        printf("[WiFi] join FAILED\n");
-        goto done;
-    }
-    printf("[WiFi] connected\n");
+    // App O3 roda sempre, online ou offline
+    o3_app_init(true, 4.0f);
 
-    // 2) Inicializa o Agent (fila + task interna do Agent)
-    if (!MyMQTTAgent_Init()) {
-        printf("[MQTT] Agent init FAILED\n");
-        goto done;
-    }
-    printf("[MQTT] Agent init OK\n");
+    struct NetworkContext *nc = NULL;
+    TCPTransport *t = NULL;
 
-    // 3) Abre TCP para o broker
-    struct NetworkContext *nc = tcp_getNetworkContext();
-    TCPTransport *t = (TCPTransport *) nc->tcpTransport;
-    const int ioTimeoutMs = 5000;
+    const int      ioTimeoutMs        = 5000;
+    const uint16_t keepAliveSec       = 60;
+    const uint32_t connectTimeoutMs   = 5000;
+
+    // contadores p/ escalar recuperação
+    int tcp_fail   = 0;   // falhas consecutivas de TCP
+    int conn_fail  = 0;   // falhas consecutivas de CONNECT
+    int total_fail = 0;   // falhas gerais para decidir refazer Wi-Fi
+
+    g_app_state = APP_STATE_WIFI_INIT;
 
     for (;;) {
-        printf("[MQTT] TCP connecting %s:%d ...\n", MQTT_HOST, (int)MQTT_PORT);
-        if (tcpTransport_connect(t, MQTT_HOST, MQTT_PORT, ioTimeoutMs)) {
-            printf("[MQTT] TCP connected\n");
+        switch (g_app_state) {
+        case APP_STATE_WIFI_INIT:
+            printf("[WiFi] init...\n");
+            if (wifi_init()) {
+                printf("[WiFi] init OK\n");
+                g_app_state = APP_STATE_WIFI_JOIN;
+            } else {
+                printf("[WiFi] init FAILED, retry in 3s\n");
+                vTaskDelay(pdMS_TO_TICKS(3000));
+            }
+            break;
+
+        case APP_STATE_WIFI_JOIN:
+            printf("[WiFi] join SSID=\"%s\" ...\n", WIFI_SSID);
+            if (wifi_join(WIFI_SSID, WIFI_PASSWORD, WIFI_RETRIES)) {
+                printf("[WiFi] connected\n");
+                // zera contadores ao conseguir link
+                tcp_fail = conn_fail = total_fail = 0;
+                g_app_state = APP_STATE_AGENT_INIT;
+            } else {
+                printf("[WiFi] join FAILED, retry in 5s\n");
+                vTaskDelay(pdMS_TO_TICKS(5000));
+            }
+            break;
+
+        case APP_STATE_AGENT_INIT:
+            printf("[MQTT] Agent init...\n");
+            if (MyMQTTAgent_Init()) {
+                printf("[MQTT] Agent init OK\n");
+                // **sempre re-adquire o contexto/transport após (re)inicializar o Agent**
+                nc = tcp_getNetworkContext();
+                t  = (TCPTransport *) (nc ? nc->tcpTransport : NULL);
+
+                tcp_fail = conn_fail = 0; // reset progressivo
+                g_app_state = APP_STATE_TCP_CONNECT;
+            } else {
+                printf("[MQTT] Agent init FAILED, retry in 3s\n");
+                vTaskDelay(pdMS_TO_TICKS(3000));
+            }
+            break;
+
+        case APP_STATE_TCP_CONNECT:
+            if (!t) {
+                // caso raro: Agent não entregou contexto válido
+                printf("[MQTT] Transport NULL, reinit Agent\n");
+                g_app_state = APP_STATE_AGENT_INIT;
+                vTaskDelay(pdMS_TO_TICKS(500));
+                break;
+            }
+
+            printf("[MQTT] TCP connecting %s:%d ...\n", MQTT_HOST, (int)MQTT_PORT);
+            if (tcpTransport_connect(t, MQTT_HOST, MQTT_PORT, ioTimeoutMs)) {
+                printf("[MQTT] TCP connected\n");
+                tcp_fail = 0;
+                g_app_state = APP_STATE_MQTT_CONNECT;
+            } else {
+                printf("[MQTT] TCP connect FAILED\n");
+                tcp_fail++; total_fail++;
+
+                // backoff curto
+                vTaskDelay(pdMS_TO_TICKS(1500));
+
+                // após algumas falhas de TCP, faça uma limpeza do Agent para garantir estado novo
+                if (tcp_fail >= 4) {
+                    printf("[MQTT] many TCP fails -> reinit Agent\n");
+                    tcpTransport_close(t);
+                    t = NULL;
+                    tcp_fail = 0;
+                    g_app_state = APP_STATE_AGENT_INIT;
+                } else {
+                    g_app_state = APP_STATE_NO_BROKER; // broker pode estar fora do ar
+                }
+
+                // se acumulou muitas falhas gerais, refaça também o Wi-Fi join
+                if (total_fail >= 15) {
+                    printf("[NET] too many failures -> redo Wi-Fi join\n");
+                    total_fail = 0;
+                    g_app_state = APP_STATE_WIFI_JOIN;
+                    vTaskDelay(pdMS_TO_TICKS(1000));
+                }
+            }
+            break;
+
+        case APP_STATE_MQTT_CONNECT:
+            printf("[MQTT] CONNECT...\n");
+            if (MyMQTTAgent_Connect(MQTT_CLIENT, true, keepAliveSec,
+                                    MQTT_USER, MQTT_PASSWD, NULL, connectTimeoutMs)) {
+                printf("[MQTT] CONNECT OK\n");
+                conn_fail  = 0;
+                total_fail = 0;                 // <<< NEW: zera acumulado ao conectar
+                g_app_state = APP_STATE_CONNECTED;
+            } else {
+                printf("[MQTT] CONNECT FAILED\n");
+                conn_fail++; total_fail++;
+
+                if (t) tcpTransport_close(t);
+                t = NULL;
+
+                vTaskDelay(pdMS_TO_TICKS(1500));
+
+                if (conn_fail >= 4) {
+                    printf("[MQTT] many CONNECT fails -> reinit Agent\n");
+                    conn_fail = 0;
+                    g_app_state = APP_STATE_AGENT_INIT;
+                } else {
+                    g_app_state = APP_STATE_NO_BROKER;
+                }
+
+                if (total_fail >= 15) {
+                    printf("[NET] too many failures -> redo Wi-Fi join\n");
+                    total_fail = 0;
+                    g_app_state = APP_STATE_WIFI_JOIN;
+                    vTaskDelay(pdMS_TO_TICKS(1000));
+                }
+            }
+            break;
+
+        case APP_STATE_CONNECTED:
+            // Online — outras tasks publicam.
+            // IMPORTANTE: só mude para DISCONNECTED se o Publish falhar.
+            vTaskDelay(pdMS_TO_TICKS(800));
+            break;
+
+        case APP_STATE_DISCONNECTED:
+            printf("[MQTT] disconnected -> resetting TCP\n");
+            if (t) tcpTransport_close(t);
+            t = NULL;
+            g_app_state = APP_STATE_TCP_CONNECT;
+            vTaskDelay(pdMS_TO_TICKS(800));
+            break;
+
+        case APP_STATE_NO_BROKER:
+            // Broker fora do ar: pequeno respiro antes de tentar de novo
+            vTaskDelay(pdMS_TO_TICKS(500));   // <<< NEW: evita hot-loop
+            g_app_state = APP_STATE_TCP_CONNECT;
+            break;
+
+        case APP_STATE_INIT:
+        case APP_STATE_ERROR:
+        default:
+            g_app_state = APP_STATE_WIFI_INIT;
+            vTaskDelay(pdMS_TO_TICKS(500));
             break;
         }
-        printf("[MQTT] TCP connect FAILED, retry in 2s\n");
-        vTaskDelay(pdMS_TO_TICKS(2000));
     }
-
-    // 4) MQTT CONNECT via Agent
-    const uint16_t keepAliveSec = 60;
-    const uint32_t connectTimeoutMs = 5000;
-
-    if (!MyMQTTAgent_Connect(MQTT_CLIENT,
-                             true,                 // cleanSession
-                             keepAliveSec,
-                             MQTT_USER,
-                             MQTT_PASSWD,
-                             NULL,                 // sem Will
-                             connectTimeoutMs)) {
-        printf("[MQTT] CONNECT FAILED\n");
-        tcpTransport_close(t);
-        goto done;
-    }
-    printf("[MQTT] CONNECT OK\n");
-
-    // 5) Publica uma mensagem de teste
-    o3_app_init(true, 4.0f);  // Initialize the O3 monitoring system
-
-done:
-    printf("[APP] end\n");
-    vTaskDelete(NULL);
 }
-
 
 
 int main(void)
