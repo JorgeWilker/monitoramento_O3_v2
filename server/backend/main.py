@@ -18,28 +18,28 @@ load_dotenv()
 
 MQTT_BROKER_HOST = os.getenv("MQTT_BROKER_HOST", "127.0.0.1")
 MQTT_BROKER_PORT = int(os.getenv("MQTT_BROKER_PORT", "1883"))
-# Dica: para “ler tudo”, defina MQTT_TOPIC=# no seu .env
+# defina no .env, ex.: MQTT_TOPIC="sala/sensores/#"
 MQTT_TOPIC = os.getenv("MQTT_TOPIC", "#")
 MQTT_USERNAME = os.getenv("MQTT_USERNAME")
 MQTT_PASSWORD = os.getenv("MQTT_PASSWORD")
 
-app = FastAPI(title="MQTT → WebSocket bridge")
+app = FastAPI(title="MQTT → WebSocket bridge (id/value)")
 
-# CORS para o frontend
+# CORS
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],  # em prod restrinja para o domínio do frontend
+    allow_origins=["*"],   # em produção, restrinja
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
 
-# -------- Infra interna --------
+# -------- Infra --------
 mqtt_queue: "asyncio.Queue[dict]" = asyncio.Queue()
-recent_messages = deque(maxlen=500)  # histórico maior
+# Guardamos os últimos eventos já no formato enxuto: {ts, id, value, topic}
+recent_messages = deque(maxlen=500)
 
 def mqtt_pattern_to_regex(pattern: str) -> re.Pattern:
-    """Converte +/# em regex para filtrar tópicos localmente."""
     esc = re.escape(pattern)
     esc = esc.replace(r'\+', r'[^/]+').replace(r'\#', r'.*')
     return re.compile(r'^' + esc + r'$')
@@ -54,7 +54,6 @@ def dot_get(d: Dict[str, Any], path: str) -> Any:
     return cur
 
 def select_fields(event: Dict[str, Any], select: Optional[List[str]]) -> Dict[str, Any]:
-    """Mantém apenas os campos desejados; suporta 'payload.x.y'."""
     if not select:
         return event
     out: Dict[str, Any] = {}
@@ -72,12 +71,10 @@ def select_fields(event: Dict[str, Any], select: Optional[List[str]]) -> Dict[st
     return out
 
 def get_user_property(msg: MQTTMessage, key: str) -> Optional[str]:
-    """Lê User Property (MQTT v5)."""
     try:
         up = getattr(msg.properties, "UserProperty", None)
         if not up:
             return None
-        # lista de (k, v)
         for k, v in up:
             if k == key:
                 return v
@@ -85,7 +82,63 @@ def get_user_property(msg: MQTTMessage, key: str) -> Optional[str]:
         pass
     return None
 
-# -------- WebSocket Manager (com filtros) --------
+# -------- Extração de id e value --------
+VALUE_KEYS = ("value", "celsius", "trafego", "bytes", "humidity", "valor")
+
+def extract_numeric_value(payload: Any) -> Optional[float]:
+    if payload is None:
+        return None
+    # número direto
+    if isinstance(payload, (int, float)) and float(payload) == payload:
+        return float(payload)
+    # string numérica
+    if isinstance(payload, str):
+        try:
+            n = float(payload)
+            if n == n and n not in (float("inf"), float("-inf")):
+                return n
+        except Exception:
+            pass
+    # objeto: procura chaves comuns; depois primeira numérica
+    if isinstance(payload, dict):
+        for k in VALUE_KEYS:
+            if k in payload:
+                try:
+                    n = float(payload[k])
+                    if n == n and n not in (float("inf"), float("-inf")):
+                        return n
+                except Exception:
+                    pass
+        for v in payload.values():
+            try:
+                n = float(v)
+                if n == n and n not in (float("inf"), float("-inf")):
+                    return n
+            except Exception:
+                continue
+    return None
+
+def extract_device_id(topic: str, payload: Any, msg: MQTTMessage) -> str:
+    # prioridade: payload.publisher / payload.id
+    if isinstance(payload, dict):
+        for k in ("publisher", "id", "device", "device_id"):
+            v = payload.get(k)
+            if isinstance(v, str) and v.strip():
+                return v.strip()
+    # propriedades MQTT v5
+    for k in ("publisher", "device_id", "device"):
+        v = get_user_property(msg, k)
+        if isinstance(v, str) and v.strip():
+            return v.strip()
+    # fallback: último segmento do tópico
+    if isinstance(topic, str) and topic:
+        parts = topic.split("/")
+        if parts and parts[-1]:
+            return parts[-1]
+        return topic
+    return "unknown"
+
+# -------- WS Manager (mantemos filtros, mas default é enviar id/value) --------
 class ConnectionManager:
     def __init__(self):
         # ws -> {"patterns": [regex], "select": [str] | None}
@@ -117,7 +170,6 @@ class ConnectionManager:
                 pats = meta["patterns"]
                 sel  = meta.get("select")
                 if any(rx.match(topic) for rx in pats):
-                    # cacheia serialização por assinatura (id(sel)) para economizar
                     key = id(sel) if sel is not None else -1
                     if key not in text_cache:
                         data = select_fields(event, sel)
@@ -133,7 +185,7 @@ manager = ConnectionManager()
 # -------- MQTT thread (bloqueante) --------
 def start_mqtt_loop(loop: asyncio.AbstractEventLoop):
     client = mqtt.Client(
-        protocol=mqtt.MQTTv5,  # use MQTTv311 se seu broker não suportar v5
+        protocol=mqtt.MQTTv5,
         callback_api_version=mqtt.CallbackAPIVersion.VERSION2
     )
 
@@ -150,22 +202,20 @@ def start_mqtt_loop(loop: asyncio.AbstractEventLoop):
             try:
                 payload = json.loads(payload_text)
             except json.JSONDecodeError:
+                # mantém texto em {"value": "..."} para tentar value depois
                 payload = {"value": payload_text}
 
-            # detecta publisher
-            publisher = (
-                (payload.get("publisher") if isinstance(payload, dict) else None)
-                or get_user_property(msg, "publisher")
-                or None
-            )
+            dev_id = extract_device_id(msg.topic, payload, msg)
+            value  = extract_numeric_value(payload)
 
+            # Monta o evento no formato enxuto + topic (para filtros e api_last)
             event = {
-                "ts": time.time(),
-                "topic": msg.topic,
-                "qos": msg.qos,
-                "publisher": publisher,
-                "payload": payload,
+                "ts": time.time(),     # epoch seconds (float)
+                "id": dev_id,          # <— quem enviou
+                "value": value,        # <— valor lido (float | None)
+                "topic": msg.topic,    # mantemos para filtros no WS/api
             }
+
             recent_messages.append(event)
             asyncio.run_coroutine_threadsafe(mqtt_queue.put(event), loop)
         except Exception as e:
@@ -195,34 +245,36 @@ def health():
 
 @app.get("/api/last")
 def api_last(n: Optional[int] = 20, topics: str = "#"):
-    """Últimos N eventos, com filtro por tópicos (CSV com curingas MQTT)."""
+    """Últimos N eventos enxutos (ts, id, value), com filtro por tópicos (CSV com #/+)."""
     pats = [mqtt_pattern_to_regex(p.strip()) for p in topics.split(",") if p.strip()]
     items = [e for e in list(recent_messages)[-500:] if any(rx.match(e["topic"]) for rx in pats)]
     n = max(1, min(n or 20, len(items)))
-    return items[-n:]
+    # seleciona os campos de saída
+    return [ {"ts": it["ts"], "id": it["id"], "value": it["value"]} for it in items[-n:] ]
 
-# -------- WebSocket dinâmico --------
+# -------- WebSocket --------
 @app.websocket("/ws")
 async def websocket_endpoint(websocket: WebSocket):
     await websocket.accept()
 
-    # defaults iniciais por query (?topics=a/#,b/#)
+    # tópicos via query (?topics=a/#,b/#) — útil se quiser limitar o que o cliente recebe
     raw = websocket.query_params.get("topics")
     topics = [unquote(p).strip() for p in raw.split(",")] if raw else ["#"]
-    select: Optional[List[str]] = None
+    # por padrão, enviamos somente ts/id/value
+    select: Optional[List[str]] = ["ts", "id", "value"]
 
     manager.connect(websocket, topics, select)
     try:
         await websocket.send_text(json.dumps({"hello": True, "topics": topics, "select": select}))
 
-        # bootstrap inicial filtrado
+        # bootstrap inicial (enxuto)
         pats = [mqtt_pattern_to_regex(p) for p in topics]
         snapshot = [e for e in list(recent_messages)[-100:] if any(rx.match(e["topic"]) for rx in pats)]
         if snapshot:
             boot = [select_fields(e, select) for e in snapshot]
             await websocket.send_text(json.dumps({"bootstrap": boot}, ensure_ascii=False))
 
-        # comandos do cliente
+        # comandos do cliente (opcionais)
         while True:
             raw_msg = await websocket.receive_text()
             try:
@@ -233,13 +285,12 @@ async def websocket_endpoint(websocket: WebSocket):
             action = msg.get("action")
 
             if action == "subscribe":
-                # { action:"subscribe", topics:["sala/#","logs/#"], select:["ts","topic","publisher","payload.celsius"] }
+                # permite mudar filtros; mantemos select enxuto, a menos que cliente peça outro
                 new_topics = msg.get("topics") or ["#"]
-                new_select = msg.get("select") or None
+                new_select = msg.get("select") or ["ts", "id", "value"]
                 manager.update(websocket, patterns=new_topics, select=new_select)
                 await websocket.send_text(json.dumps({"subscribed": new_topics, "select": new_select}))
 
-                # bootstrap do novo conjunto
                 pats = [mqtt_pattern_to_regex(p.strip()) for p in new_topics]
                 snap = [e for e in list(recent_messages)[-100:] if any(rx.match(e["topic"]) for rx in pats)]
                 if snap:
@@ -247,8 +298,8 @@ async def websocket_endpoint(websocket: WebSocket):
                     await websocket.send_text(json.dumps({"bootstrap": snap}, ensure_ascii=False))
 
             elif action == "last":
-                # { action:"last", topics:["sala/#"], n:50, select:["ts","payload"] }
-                req_topics = msg.get("topics") or ["#"]
+                # devolve últimos N já no formato do select atual (default ts/id/value)
+                req_topics = msg.get("topics") or topics
                 n = int(msg.get("n", 20))
                 sel = msg.get("select") or select
                 pats = [mqtt_pattern_to_regex(p.strip()) for p in req_topics]

@@ -1,5 +1,5 @@
 import React from 'react';
-import CounterDisplay from './CounterDisplay';
+
 
 const Header = () => {
   return (
@@ -18,7 +18,6 @@ const Header = () => {
             Painel de Controle
           </h1>
         </div>
-        <CounterDisplay />
       </div>
     </header>
   );

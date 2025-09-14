@@ -945,20 +945,24 @@ void simular_dados_ozonio(uint8_t *buffer, float ppm_desejado) {
 // =================== TASK: Publicação MQTT ===================
 static void task_mqtt_pub(void *arg){
     (void)arg;
-    char payload[160];
+
+    char payload[192];
+
 
     for(;;){
         medida_o3_t m;
         if (xQueueReceive(q_mqtt, &m, portMAX_DELAY) != pdTRUE) continue;
 
-        // mesmo formato do exemplo que você já tinha
         int n = snprintf(payload, sizeof(payload),
-                         "{\"ppm\":%.3f,\"via\":\"%s\",\"ts_ms\":%lu}",
-                         (double)m.ppm, m.via_ativo ? "ativo" : "passivo", (unsigned long)m.ts_ms);
+                         "{\"publisher\":\"%s\",\"ppm\":%.3f,\"via\":\"%s\",\"ts_ms\":%lu}",
+                         MQTT_CLIENT,
+                         (double)m.ppm,
+                         m.via_ativo ? "ativo" : "passivo",
+                         (unsigned long)m.ts_ms);
         (void)n;
 
-        if (MyMQTTAgent_Publish("clinica/ozonio/ppm", payload, strlen(payload), MQTTQoS0)) {
-            printf("[MQTT] PUBLISH OK: %s => %s\n", "clinica/ozonio/ppm", payload);
+        if (MyMQTTAgent_Publish(TOPIC_PPM, payload, strlen(payload), MQTTQoS0)) {
+            printf("[MQTT] PUBLISH OK: %s => %s\n", TOPIC_PPM, payload);
         } else {
             printf("[MQTT] PUBLISH FAILED\n");
         }
