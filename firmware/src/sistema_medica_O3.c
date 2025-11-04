@@ -261,9 +261,20 @@ void controlar_servo_por_nivel(int nivel, float ppm) {
     
     // Só mover se a posição mudou
     if (posicao_servo != posicao_anterior && posicao_servo != -1) {
-        servo_set_position(SERVO_GPIO, posicao_servo);
-        printf("🎯 Servo %s - PPM: %.1f (Limite abertura: ≥5.0, Limite fechamento: ≤0.2)\n", 
-               posicao_servo == 180 ? "ABERTO" : "FECHADO", ppm);
+        if (posicao_servo == 210) {
+            // Movimento suave para abertura (0° → 210°)
+            printf("🎯 Servo ABRINDO suavemente - PPM: %.1f (Limite abertura: ≥5.0)\n", ppm);
+            servo_move_smooth(SERVO_GPIO, 210, 4, 70);  // Passos de 4°, delay de 70ms
+        } else if (posicao_servo == 0) {
+            // Movimento suave para fechamento (210° → 0°)
+            printf("   Servo FECHANDO suavemente - PPM: %.1f (Limite fechamento: ≤0.2)\n", ppm);
+            servo_move_smooth(SERVO_GPIO, 0, 4, 70);  // Passos de 4°, delay de 70ms
+        } else {
+            // Movimento direto para outras posições (se houver)
+            servo_set_position(SERVO_GPIO, posicao_servo);
+            printf("🎯 Servo %s - PPM: %.1f (Limite abertura: ≥5.0, Limite fechamento: ≤0.2)\n", 
+                posicao_servo == 180 ? "ABERTO" : "FECHADO", ppm);
+        }
         printf("🌀 Status Cooler: %s\n", cooler_foi_ativado ? "LIGADO" : "DESLIGADO");
         posicao_anterior = posicao_servo;
     }
@@ -1150,7 +1161,7 @@ static void task_sensor(void *arg){
             }
         }
 
-        // ===== Cronometragem precisa: igual ao seu main =====
+        // ===== Cronometragem precisa =====
         uint32_t tempo_atual = to_ms_since_boot(get_absolute_time());
         if (tempo_ultima_leitura == 0) tempo_ultima_leitura = tempo_atual;
         uint32_t tempo_decorrido = tempo_atual - tempo_ultima_leitura;
@@ -1161,7 +1172,7 @@ static void task_sensor(void *arg){
     }
 }
 
-// =================== TASK: Bootstrap (tudo que havia ANTES do while) ===================
+// =================== TASK: Bootstrap ===================
 static void task_bootstrap(void *arg){
     (void)arg;
 
@@ -1344,7 +1355,7 @@ void o3_app_init(bool set_modo_teste, float ppm_simulado){
     mtx_last  = xSemaphoreCreateMutex();               configASSERT(mtx_last);
     eg_flags  = xEventGroupCreate();                   configASSERT(eg_flags);
 
-    // cria bootstrap (não colocar xTaskCreate dentro de configASSERT!)
+    // cria bootstrap 
     BaseType_t ok = xTaskCreate(task_bootstrap, "BOOT", STACK_BOOT, NULL, PRIO_BOOT, NULL);
     configASSERT(ok == pdPASS);
 }

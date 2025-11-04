@@ -59,7 +59,7 @@ void play_tone(uint pin, uint frequency, uint duration_ms) {
     pwm_config_set_wrap(&config, top);
     pwm_init(slice_num, &config, true);
     
-    pwm_set_gpio_level(pin, top / 20);                  // Duty cycle 5% para volume muito baixo
+    pwm_set_gpio_level(pin, top / 12);                  // Duty cycle 5% para volume muito baixo
 
     sleep_ms(duration_ms);                              // Duração controlada do alerta
 

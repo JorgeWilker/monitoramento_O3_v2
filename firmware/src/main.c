@@ -41,7 +41,6 @@ void runTimeStats();
 
 volatile app_state_t g_app_state = APP_STATE_INIT;
 
-
 static void app_task(void *pv)
 {
     (void) pv;
@@ -214,6 +213,7 @@ static void app_task(void *pv)
         }
     }
 }
+
 
 
 int main(void)
