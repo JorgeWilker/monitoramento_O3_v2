@@ -85,7 +85,7 @@ O dispositivo monitora os níveis de ozônio em tempo real, classificando-os em 
 | 5 | 8.0-10.0 ppm | Vermelho fixo | **Servo + Cooler ON** | Crítico |
 | 6 | 10.0-100 ppm | Vermelho piscante | **Servo + Cooler ON** | Letal |
 
-## 📜 Licença
+## 📜 Licença 
 
 Este projeto é licenciado sob GNU General Public License v3.0 (GPL-3.0).
 Para mais detalhes, consulte o arquivo [LICENSE](LICENSE) ou visite 
